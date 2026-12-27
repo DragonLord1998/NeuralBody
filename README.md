@@ -14,7 +14,7 @@ What lies under the skin: soft tissue, muscles that bulge, ribs and lungs that b
 
 ## The Neural series
 
-Six repos that fit together. Each one is meant to work alone, and all of them will share one character format and one motion format.
+Seven repos that fit together. Each one is meant to work alone, and all of them will share one character format and one motion format.
 
 | Repo | What it does |
 | --- | --- |
@@ -24,6 +24,7 @@ Six repos that fit together. Each one is meant to work alone, and all of them wi
 | [NeuralMotion](https://github.com/DragonLord1998/NeuralMotion) | Turns text into animations that are cleaned, looped and ready to blend |
 | [NeuralCloth](https://github.com/DragonLord1998/NeuralCloth) | Cuts, sews and simulates clothes: fabrics, zips, buttons, belts, straps, elastic |
 | [NeuralHome](https://github.com/DragonLord1998/NeuralHome) | A furnished flat where a character can use everything |
+| [NeuralStudio](https://github.com/DragonLord1998/NeuralStudio) | Puts all parts together in one app |
 
 ## Characters
 
