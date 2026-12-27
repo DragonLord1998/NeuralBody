@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).parent))
 from people import alex, frames, need_node, run, sam
@@ -16,7 +17,7 @@ from people import alex, frames, need_node, run, sam
 from neuralbody import flesh, movements
 from neuralbody.breath import Breath
 from neuralbody.muscles import Muscles
-from neuralbody.tissue import Tissue
+from neuralbody.tissue import Tissue, firmer
 
 HERE = Path(__file__).resolve().parents[1]
 
@@ -107,19 +108,25 @@ def test_muscles_on_a_page():
             shutil.copy(HERE / "flesh" / f"{who}.flesh", d)
             m = Muscles(c)
             order = np.argsort(m.shape.first)
-            a = flesh.muscles(c)[0]
+            t = Tissue(c, apart=flesh.APART)
+            above = cKDTree(m.shape.points).query(t.layer.points)[1]
+            a = flesh.muscles(c, t)[0]
             at = np.repeat(np.arange(len(order)), a["thick_many"])
             room = np.bincount(a["thick_of"], a["thick_by"][0] * a["thick_by"][1] * m.shape.area[order][at], m.n)
             whole = np.asarray(m.shape.area @ m.thick).ravel()
             assert np.allclose(room, whole, rtol=2e-3), "a muscle takes as much room under the skin on a page as it does in Python"
             for name, make in ways.items():
                 m.clear()
-                M, up, firm = [], [], []
+                M, up, firm, soft = [], [], [], []
+                t.clear()
                 for turns, places in frames(c, make(c, 2.0), 30):
                     M.append(c.matrices(turns, places))
                     up.append((1e6 * m.step(turns, places, 1 / 30)[order]).astype(np.int16)), firm.append(m.active.astype(np.float32))
+                    if name != "stand":
+                        t.tense(firmer(t.layer.muscle, m.firm()[above]))
+                        soft.append(t.step(M[-1], 1 / 30)[m.shape.one].astype(np.float32))
                 np.array(M, np.float32).tofile(d / f"{who}_{name}.bin")
-                want[who, name] = np.array(up), np.array(firm)
+                want[who, name] = np.array(up), np.array(firm), np.array(soft)
         breath, helps = Breath(60), {}
         for _ in range(20 * 60):  # until both halves of a hard breath have been there
             breath.step(1.0, 0.05)
@@ -127,17 +134,19 @@ def test_muscles_on_a_page():
         (d / "moves.json").write_text(json.dumps(dict(who={who: list(ways) for who in ("alex", "sam")}, helps=helps)))
         done = subprocess.run([node, HERE / "tests" / "muscles.mjs", d], capture_output=True, text=True)
         print(done.stdout.rstrip(), done.stderr[-2000:])
-        for (who, name), (up, firm) in want.items():
+        for (who, name), (up, firm, soft) in want.items():
             got = np.fromfile(d / f"{who}_{name}.up", np.int16).reshape(up.shape) / 1000
             off = {k: np.abs(np.roll(got, -k, 0)[3:-3] - up[3:-3] / 1000).max() for k in (-2, -1, 0, 1, 2)}
             tense = np.abs(np.fromfile(d / f"{who}_{name}.firm", np.float32).reshape(firm.shape) - firm).max()
             slow[who, name] = min(off, key=off.get)
             most = np.abs(up).max() / 1000
+            other = 1000 * np.abs(np.fromfile(d / f"{who}_{name}.flesh", np.float32).reshape(soft.shape) - soft).max(initial=0)
             print(
-                f"    {who} {name}: skin up to {most:.1f} mm, page and Python differ by {off[0]:.2f} mm and {100 * tense:.1f} % of firmness", end=""
+                f"    {who} {name}: skin up to {most:.1f} mm, page and Python differ by {off[0]:.2f} mm, {100 * tense:.1f} % of firmness and {other:.2f} mm of flesh",
+                end="",
             )
             print("" if most < 1 else f"; best with a lag of {slow[who, name]} moments")
-            assert off[0] < 0.3 and tense < 0.02 and (most < 1 or slow[who, name] == 0)
+            assert off[0] < 0.3 and tense < 0.02 and other < 1.0 and (most < 1 or slow[who, name] == 0)
             assert name != "stand" or most == 0, "somebody who stands relaxed looks as they were made"
         assert done.returncode == 0
 

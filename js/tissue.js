@@ -3,7 +3,7 @@
 //   const tissue = new Tissue(await load('alex.flesh'));   // made by `python -m neuralbody prepare alex.glb`
 //   const offset = tissue.step(matrices, dt);              // matrices: J x 12, rows of 3 x 4, as Character.matrices gives them
 //
-// offset: metres for every point of the file (n x 3), added to it before the bones move it. Tensed muscles are not looked at here.
+// offset: metres for every point of the file (n x 3), added to it before the bones move it.
 // flesh.js does all this in a worker, with the breath and the normals.
 
 import { fast } from './fast.js';
@@ -15,6 +15,8 @@ const SOFTEST = 1.9; // this one and the next two as in tissue.py
 const ROUNDS = 20;
 const PART = 0.4;
 const KNOWS = 2; // this too
+const TENSED = 1.2; // and this
+const MOST = 1 + TENSED; // times firmer above a muscle that pulls as hard as it can
 const FADES = 1.5; // seconds in which the network comes or goes
 
 /** an address, or bytes as they come from a file, packed (gzip) or not -> ArrayBuffer */
@@ -73,22 +75,22 @@ function thin(at, of, by, table, f, out) {
   return out;
 }
 
-/** the same for three columns, the skin over all of the flesh: the longest sum of all */
-function thin3(at, of, by, table, out) {
+/** the same for three columns and an empty one, the skin over all of the flesh: the longest sum of all */
+function over(at, of, by, table, out) {
   for (let i = 0; i < at.length - 1; i++) {
     let x = 0;
     let y = 0;
     let z = 0;
     for (let k = at[i], end = at[i + 1]; k < end; k++) {
       const v = by[k];
-      const c = 3 * of[k];
+      const c = 4 * of[k];
       x += v * table[c];
       y += v * table[c + 1];
       z += v * table[c + 2];
     }
-    out[3 * i] = x;
-    out[3 * i + 1] = y;
-    out[3 * i + 2] = z;
+    out[4 * i] = x;
+    out[4 * i + 1] = y;
+    out[4 * i + 2] = z;
   }
   return out;
 }
@@ -153,6 +155,17 @@ const line = (row, weights, start, out) => {
   }
   return out;
 };
+/** three numbers for each point, from tables for x = 0, 0.5 and 1: a curve through the three. The springs are right to a seventh of a millimetre with it */
+const between = ([low, half, top], x, some, out) => {
+  if (!top) return void out.set(low);
+  for (const i of some) {
+    const v = x[i];
+    const p = (1 - v) * (1 - 2 * v);
+    const q = 4 * v * (1 - v);
+    const r = v * (2 * v - 1);
+    for (let k = 3 * i; k < 3 * i + 3; k++) out[k] = p * low[k] + q * half[k] + r * top[k];
+  }
+};
 const positive = (v) => {
   for (let i = 0; i < v.length; i++) if (v[i] < 0) v[i] = 0;
   return v;
@@ -166,8 +179,8 @@ export class Tissue {
     const table = (k) => new Float32Array(k);
     this.fix = table(n * 3);
     this.m = new Float64Array(n * 12);
-    this.moved = table(n * 3);
-    this.skin = table((d.lay_at.length - 1) * 3);
+    this.moved = table(n * 4);
+    this.skin = table((d.lay_at.length - 1) * 4);
     this.offset = table(d.one.length * 3);
     for (const k of ['a', 'b', 'c', 'hold', 'still']) d[k] ??= table(n * 3);
     d.size ??= table(n);
@@ -175,15 +188,18 @@ export class Tissue {
     // the springs under the network, those that do without it, and the mixture that is used just now
     this.helped = { a: d.a, b: d.b, c: d.c };
     this.alone = d.like ? { a: table(n * 3), b: table(n * 3), c: table(n * 3) } : this.helped;
-    this.a = table(n * 3);
-    this.b = table(n * 3);
     this.drive = table(n * 3);
     this.share = this.much = this.able ? 1 : 0; // how much the network has to say: it fades, or the skin would jerk
+    this.do = { dense, thin, over, positive };
     if (this.able) this.connect(quick, table);
     this.bears = 0; // how hard a movement may pull at most, in g; 0: as hard as it does. See tissue.py
     this.softness = this.tensed = 1;
+    // what muscles do to the flesh above them; files made before 28 December 2026 do not say it
+    this.firms = Boolean(d.like && d.firm_many);
+    for (const k of ['pulls', 'taut']) this[k] = table(n);
+    this.all = Uint32Array.from({ length: n }, (_, i) => i);
     if (d.like) this.tense();
-    else this.mix();
+    else this.blend();
     this.clear();
   }
 
@@ -203,10 +219,10 @@ export class Tissue {
     this.e = table(m * f);
     this.first = { w_far1: tile(d.w_far1_start, m), w_far2: tile(d.w_far2_start, m), w_near: tile(d.w_near_start, n) };
     const busy = {};
-    for (const k of ['seen', 'h', 'h3', 'g', 'up', 'c', 'c3', 'e']) busy[k] = this[k];
-    const fixed = Object.keys(d).filter((k) => /^(near|far|up|down)_|^w_(seen|far1|far2|near)$/.test(k));
+    for (const k of ['seen', 'h', 'h3', 'g', 'up', 'c', 'c3', 'e', 'moved', 'skin']) busy[k] = this[k];
+    const fixed = Object.keys(d).filter((k) => /^(near|far|up|down|lay)_|^w_(seen|far1|far2|near)$/.test(k));
     for (const k of fixed) busy[`d.${k}`] = d[k];
-    this.do = (quick && fast(busy, f)) || { dense, thin, positive };
+    this.do = (quick && fast(busy, f)) || this.do;
     for (const [k, v] of Object.entries(this.do.arrays ?? {})) k.startsWith('d.') ? (d[k.slice(2)] = v) : (this[k] = v);
   }
 
@@ -216,21 +232,36 @@ export class Tissue {
     this.tense();
   }
 
-  /** times: how many times firmer than at rest each point is just now, one number or n of them. network: false for springs alone from this moment on,
-   *  which takes half the time; `lean` goes there softly */
+  /** times: how many times firmer than at rest each point is, one number or n of them. network: false for springs alone from this moment on,
+   *  which takes half the time; `lean` goes there softly. What muscles do comes on top, see `tauten` */
   tense(times = this.tensed, network = this.network) {
     const { d, n } = this;
     if (network !== this.network) this.share = network && this.able ? 1 : 0;
     this.tensed = times;
     this.network = network && this.able;
-    if (this.able) this.tune('', this.helped, d.size);
-    this.tune('alone_', this.alone);
-    this.mix();
-    if (!this.able) return;
+    for (let i = 0, k = 0; i < n; i++)
+      for (const less = d.soft[i] * this.softer(i), e = k + 3; k < e; k++) d.hold[k] = d.frame[9 * i + 3 + (k % 3)] / less;
+    this.levels = (this.firms ? [0, 0.5, 1] : [0]).map((x) => ({ more: x * Math.log(MOST) }));
+    if (this.able) this.tune('', 'helped');
+    this.tune('alone_', 'alone');
+    if (this.able) this.knows();
+    this.blend();
+  }
+
+  /** what the network knows of every place at each level, and what it would say to flesh that hangs still */
+  knows() {
+    const { d, n, f, levels } = this;
     const row = new Float64Array(d.shape.like[1]);
-    for (let i = 0; i < n; i++) line(this.place(i, row), d.static, d.start, d.known.subarray(this.f * i, this.f * (i + 1)));
+    this.known = new Float32Array(n * f);
+    for (let i = 0; i < n; i++) line(this.place(i, row), d.static, d.start, this.known.subarray(f * i, f * (i + 1)));
+    this.knew = Float64Array.from({ length: f }, (_, k) => Math.log(MOST) * (d.static[k] / 2 + d.static[3 * f + k])); // see `place`
     this.seen.fill(0);
-    d.still.set(this.correct());
+    const { known, knew } = this;
+    const { known: now } = d;
+    levels.forEach((level, l) => {
+      for (let k = 0; k < now.length; k += f) for (let q = 0; q < f; q++) now[k + q] = known[k + q] + (l / 2) * knew[q];
+      level.still = this.correct().slice();
+    });
   }
 
   /** with the network or without it, but blended over FADES seconds */
@@ -257,45 +288,85 @@ export class Tissue {
     return row;
   }
 
-  /** the springs of every point: `springs` in tissue.py */
-  tune(which, { a, b, c }, size = null) {
-    const { d, n } = this;
+  /** the springs of every point at each level: `springs` in tissue.py */
+  tune(which, name) {
+    const { d, n, levels } = this;
     const [tune1, start1, tune2, start2] = ['tune1', 'tune1_start', 'tune2', 'tune2_start'].map((k) => d[which + k]);
     const row = new Float64Array(d.shape.like[1]);
-    const h = new Float64Array(start1.length);
+    const many = start1.length;
+    const h = new Float64Array(many);
     const t = new Float64Array(6);
+    const { own } = d;
+    for (const level of levels) level[name] = { a: new Float32Array(n * 3), b: new Float32Array(n * 3), c: new Float32Array(n * 3) };
     for (let i = 0; i < n; i++) {
       line(this.place(i, row), tune1, start1, h);
-      for (let k = 0; k < h.length; k++) h[k] = Math.tanh(h[k]);
-      line(h, tune2, start2, t);
-      let up = 0;
-      let down = 0;
-      for (let q = 0; q < 3; q++) {
-        const w = d.own[i] * Math.sqrt(this.firmer(i)) * Math.exp(1.2 * Math.tanh(t[q]));
-        const z = 0.32 * Math.exp(1.1 * Math.tanh(t[3 + q]));
-        const e = Math.exp(-z * w * STEP);
-        const k = 3 * i + q;
-        a[k] = 2 * e * Math.cos(w * STEP * Math.sqrt(1 - z * z));
-        b[k] = -e * e;
-        c[k] = ((1 - a[k] - b[k]) * G) / (w * w);
-        d.hold[k] = d.frame[9 * i + 3 + q] / (d.soft[i] * this.softer(i));
-        up += c[k];
-        down += 1 - a[k] - b[k];
+      const alone = own[i] * Math.sqrt(this.firmer(i));
+      for (let l = 0; l < levels.length; l++) {
+        const { more } = levels[l];
+        const { a, b, c } = levels[l][name];
+        for (let q = 0; q < 6; q++) t[q] = start2[q];
+        for (let k = 0; k < many; k++) {
+          const v = Math.tanh(h[k] + more * (tune1[k] / 2 + tune1[3 * many + k])); // see `place`
+          for (let q = 0; q < 6; q++) t[q] += v * tune2[6 * k + q];
+        }
+        const fast = alone * Math.exp(more / 2);
+        for (let q = 0; q < 3; q++) {
+          const w = fast * Math.exp(1.2 * Math.tanh(t[q]));
+          const z = 0.32 * Math.exp(1.1 * Math.tanh(t[3 + q]));
+          const e = Math.exp(-z * w * STEP);
+          const k = 3 * i + q;
+          a[k] = 2 * e * Math.cos(w * STEP * Math.sqrt(1 - z * z));
+          b[k] = -e * e;
+          c[k] = ((1 - a[k] - b[k]) * G) / (w * w);
+        }
       }
-      if (size) size[i] = up / down;
     }
   }
 
-  /** the springs of just now. What lies between two springs that come to rest comes to rest, too */
-  mix() {
-    const { helped, alone, share } = this;
+  /** how hard each muscle pulls, 0..1 beyond what relaxed standing takes: the flesh above gets firmer, see `firmer` in tissue.py. much: 0..1 of it */
+  tauten(pull, much = 1) {
+    if (!this.firms) return;
+    const { d, n, pulls, taut } = this;
+    const { firm_many: many, firm_of: of, firm_by: by, muscle } = d;
+    const least = much ? 0.002 : 1e-9; // less than that is no change
+    const some = []; // the points that have one
+    for (let i = 0, k = 0; i < n; i++) {
+      let sum = 0;
+      for (const end = k + many[i]; k < end; k++) sum += by[k] * pull[of[k]];
+      sum *= much;
+      if (Math.abs(sum - pulls[i]) < least) continue;
+      pulls[i] = sum;
+      taut[i] = -Math.log(1 - muscle[i] + muscle[i] / (1 + TENSED * sum)) / Math.log(MOST);
+      some.push(i);
+    }
+    if (some.length) this.blend(some);
+  }
+
+  /** the springs of just now: as firm as the muscles make each point, with as much of the network as there is. some: the points that change */
+  blend(some = this.all) {
+    const { d, f, share, levels, helped, alone, taut } = this;
     const m = (this.much = share * share * (3 - 2 * share));
-    for (const k of ['a', 'b']) for (let i = 0; i < this[k].length; i++) this[k][i] = m * helped[k][i] + (1 - m) * alone[k][i];
+    const at = (pick, out) => between(levels.map(pick), taut, some, out);
+    if (levels && m < 1) for (const k of ['a', 'b', 'c']) at((level) => level.alone[k], alone[k]);
+    if (levels && m > 0) {
+      for (const k of ['a', 'b', 'c']) at((level) => level.helped[k], helped[k]);
+      at((level) => level.still, d.still);
+      const { known, knew } = this;
+      const { known: now, size } = d;
+      for (const i of some) for (let q = 0, k = f * i; q < f; q++, k++) now[k] = known[k] + taut[i] * knew[q];
+      const { a, b, c } = helped;
+      for (const i of some) {
+        const k = 3 * i;
+        size[i] = (c[k] + c[k + 1] + c[k + 2]) / (3 - a[k] - a[k + 1] - a[k + 2] - b[k] - b[k + 1] - b[k + 2]);
+      }
+    }
+    // what lies between two springs that come to rest comes to rest, too
+    for (const k of ['a', 'b']) this[k] = m === 1 ? helped[k] : m === 0 ? alone[k] : helped[k].map((v, i) => m * v + (1 - m) * alone[k][i]);
   }
 
   /** how far a pull moves the springs in one step. Those that do without the network are pulled a little otherwise, to hang where it hangs: see
    *  `follow` in tissue.py */
-  pulled(pull) {
+  drives(pull) {
     const { d, drive, much, helped, alone } = this;
     const { other } = d;
     for (let k = 0, o = 0; k < drive.length; k += 3) {
@@ -318,7 +389,7 @@ export class Tissue {
     const { a, b, d } = this;
     const stiff = a.map((v, k) => 1 - v - b[k]);
     const within = (v, k) => Math.max(-0.98 * d.most[Math.floor(k / 3)], Math.min(0.98 * d.most[Math.floor(k / 3)], v));
-    let u = this.pulled(pull).map((v, k) => within(v / stiff[k], k));
+    let u = this.drives(pull).map((v, k) => within(v / stiff[k], k));
     this.pull = [pull, pull, pull];
     let part = PART;
     let far = Infinity;
@@ -370,7 +441,7 @@ export class Tissue {
   advance(pull) {
     const { d, n, seen, a, b, much } = this;
     const { size, still, most } = d;
-    const drive = this.pulled(pull);
+    const drive = this.drives(pull);
     const [u, u1, u2] = this.u;
     const [f1, f2] = this.pull;
     const next = u2; // the oldest is not needed any more once it has been looked at
@@ -489,7 +560,7 @@ export class Tissue {
   step(matrices, dt) {
     if (this.share !== (this.network ? 1 : 0)) {
       this.share = Math.min(Math.max(this.share + ((this.network ? 1 : -1) * Math.min(dt, 0.1)) / FADES, 0), 1);
-      this.mix();
+      this.blend();
     }
     const [x, axes] = this.anchors(matrices);
     let far = 0;
@@ -548,11 +619,11 @@ export class Tissue {
     const u = this.u[0];
     for (let i = 0; i < n; i++)
       for (let p = 0; p < 3; p++)
-        moved[i * 3 + p] = d.frame[i * 9 + 3 * p] * u[i * 3] + d.frame[i * 9 + 3 * p + 1] * u[i * 3 + 1] + d.frame[i * 9 + 3 * p + 2] * u[i * 3 + 2];
-    thin3(d.lay_at, d.lay_of, d.lay_by, moved, skin);
+        moved[i * 4 + p] = d.frame[i * 9 + 3 * p] * u[i * 3] + d.frame[i * 9 + 3 * p + 1] * u[i * 3 + 1] + d.frame[i * 9 + 3 * p + 2] * u[i * 3 + 2];
+    this.do.over(d.lay_at, d.lay_of, d.lay_by, moved, skin);
     const { one } = d;
     for (let i = 0; i < one.length; i++) {
-      const o = 3 * one[i];
+      const o = 4 * one[i];
       offset[3 * i] = skin[o];
       offset[3 * i + 1] = skin[o + 1];
       offset[3 * i + 2] = skin[o + 2];

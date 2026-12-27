@@ -71,6 +71,7 @@ class Layer:
     bones, weights          what they hang on
     soft                    0 at the border of a region to 1 inside
     depth, fat, firm        metres to the bone, metres of fat, shear modulus below the fat
+    muscle                  0 to 1, how much of what a place gives way is muscle, which gets firmer when it is tensed
     near                    the neighbours of every point
     of, share               for every point of the skin: the points of this layer that carry it, and how much
     """
@@ -142,6 +143,7 @@ class Layer:
         self.deep(most)
         self.own = 1 + self.region["chest"] * (self.deep_chest() - 1) if "chest" in use and not shallow else np.ones(len(self.points))
         self.softer = self.softer * self.own
+        self.muscle = self.of_muscle(self.region["chest"] if "chest" in use and not shallow else 0.0)
         self.axes(character)
         near6 = np.c_[self.points, 0.02 * self.normal]
         # left and right do not look at each other: the simulation knows only one half of a body, and that is what the network learned from
@@ -224,11 +226,21 @@ class Layer:
     def deep_chest(self):
         """how many times softer the chest is than the table says. What is deeper there than muscle is fat and gland. Both are taken as
         a sheet that hangs from the ribs by its own weight: how far it sinks, against the same sheet of what the table says"""
-        muscle, most = CHEST_MUSCLE * self.shape.scale, SOFTEST
-        soft, meat = np.maximum(self.far - muscle, 0), self.depth - self.fat
-        real = soft**2 / (2 * CHEST_SOFT) + (muscle * soft + muscle**2 / 2) / self.firm
-        table = self.fat**2 / (2 * FAT_FIRM) + (meat * self.fat + meat**2 / 2) / self.firm
-        return 1 + (most - 1) * np.tanh(np.maximum(real / table - 1, 0) / (most - 1))  # gently up to the softest
+        real, table = sum(self.sinks(True)), sum(self.sinks())
+        return 1 + (SOFTEST - 1) * np.tanh(np.maximum(real / table - 1, 0) / (SOFTEST - 1))  # gently up to the softest
+
+    def sinks(self, chest=False):
+        """how far such a sheet sinks because its soft part gives way, and because the muscle below it does; without the weight, which both share"""
+        if chest:
+            muscle = CHEST_MUSCLE * self.shape.scale
+            soft, firm = np.maximum(self.far - muscle, 0), CHEST_SOFT
+        else:
+            soft, muscle, firm = self.fat, self.depth - self.fat, FAT_FIRM
+        return soft**2 / (2 * firm), (muscle * soft + muscle**2 / 2) / self.firm
+
+    def of_muscle(self, chest):
+        (soft, meat), (deep, under) = self.sinks(), self.sinks(True)
+        return (1 - chest) * meat / (soft + meat) + chest * under / (deep + under)
 
     def axes(self, character):
         s = self.shape

@@ -35,6 +35,7 @@ ROUNDS, PART = 20, 0.4  # to find where it hangs still; with a larger part of th
 # ways to be turned, and how much each counts, for the springs alone to hang as the network does: upright, head down, on both sides, back and belly
 WAYS = ((0, -1, 0), 4), ((0, 1, 0), 1), ((1, 0, 0), 1), ((-1, 0, 0), 1), ((0, 0, 1), 1), ((0, 0, -1), 1)
 KNOWS = 2.0  # g; no pull in these is larger, so in a jump the difference to the network stays as it is there
+TENSED = 1.2  # a muscle that pulls as hard as it can is so much firmer than at rest, on top of 1
 SOFTEST = 1.9  # times softer than the table, beyond that `soften` leaves a place as it is; the network was trained up to 1.7
 
 
@@ -117,6 +118,12 @@ def before_held(u, most):
     return np.where(over > 0, np.sign(u) * half * (1 + np.arctanh(np.clip(over / half, 0, 0.999))), u)
 
 
+def firmer(muscle, pull):
+    """how many times firmer a place is with a tensed muscle below it. Only the muscle gets firm, not the fat or the gland above it.
+    muscle: Layer.muscle. pull: 0..1, Muscles.firm"""
+    return 1 / (1 - muscle + muscle / (1 + TENSED * pull))
+
+
 class Anchors:
     """where the points would be on stiff flesh, their axes in the room, and what pulls at them there"""
 
@@ -144,7 +151,7 @@ class Tissue:
     """
     step(matrices, dt)    matrices: those of Character.matrices (J x 3 x 4, or J x 12) -> metres for every closed point of the skin
     moved                 the same for the points of the layer, in the file's axes
-    tense(times)          how many times firmer than at rest each point is just now (tensed muscles)
+    tense(times)          how many times firmer than at rest each point is just now (tensed muscles), see `firmer`
     soften(times)         all of it so many times softer than for this body, or firmer (below 1); it then also hangs lower or higher
     clear()               forget the past, after a cut
     apart                 metres between the points: 0.020 instead of 0.0105 needs about a quarter of the time and is a little less exact

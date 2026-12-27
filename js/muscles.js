@@ -11,6 +11,7 @@ const GIVE = 0.049;
 const RISE = 0.015; // seconds
 const FALL = 0.05;
 const SOFTLY = 0.02;
+const EASES = 0.1; // as in muscles.py
 const SLACK = 0.03;
 const SETTLES = 0.4;
 const RISES = 0.15;
@@ -46,6 +47,7 @@ export class Muscles {
     this.active = new Float64Array(n).fill(TONE);
     this.length = Float64Array.from(d.usual);
     this.pull = new Float64Array(n);
+    this.taut = new Float64Array(n); // how hard each pulls beyond relaxed standing, a little later: for the flesh above it
     this.lift = new Float32Array(d.thick_many.length);
     // the holds of every muscle, and which ways of turning each hold has a part in
     this.start = new Uint32Array(n + 1);
@@ -516,12 +518,13 @@ export class Muscles {
 
   // ---- thickness and skin ----
   tense(dt) {
-    const { d, n, wants, active, pull, good, line, length } = this;
-    const [up, down] = this.begins ? [1, 1] : [1 - Math.exp(-dt / RISE), 1 - Math.exp(-dt / FALL)]; // at a cut they are as tense already as they have to be
+    const { d, n, wants, active, pull, good, line, length, taut } = this;
+    const [up, down, along] = this.begins ? [1, 1, 1] : [RISE, FALL, EASES].map((t) => 1 - Math.exp(-dt / t)); // at a cut they are as tense already as they have to be
     this.begins = false;
     for (let m = 0; m < n; m++) {
       active[m] += (wants[m] > active[m] ? up : down) * (wants[m] - active[m]);
       pull[m] = active[m] * good[m]; // against the most this muscle can pull
+      taut[m] += along * (Math.max(pull[m] - d.calm[m] - SLACK, 0) - taut[m]);
       const cord = Math.max(d.line[m] - d.meat_long[m], 0);
       const long = (line[m] - d.line[m] - GIVE * cord * Math.sqrt(Math.min(Math.max(pull[m], 0), 1))) / d.meat_stand[m];
       length[m] = d.meat_stand[m] * (1 + 0.5 * Math.tanh(long / 0.5));

@@ -18,6 +18,7 @@ GIVE = 0.049  # how much longer a tendon is at full pull
 TONE = 0.015  # no muscle is ever quite slack
 AGAINST = 0.09  # muscles on the other side hold against it with so much of the effort
 SOFTLY = 0.02  # a muscle begins to show within so much of its thickness, not at once
+EASES = 0.1  # seconds in which the flesh above goes along with a muscle that gets firm
 SLACK = 0.03  # a tendon shows when it is pulled so much harder than in relaxed standing
 RINGS = 5  # places along a muscle where its thickness reaches the skin
 TRUNK = ("hips", "spine", "chest")
@@ -130,7 +131,7 @@ class Muscles:
         self.length = self.short(line, np.zeros(n))
         self.usual = self.length.copy()
         self.spread_out(P)
-        self.pull, self.lift = np.zeros(n), np.zeros(len(s.points))
+        self.pull, self.lift, self.taut = np.zeros(n), np.zeros(len(s.points)), np.zeros(n)
         self.levers = None
         self.relax()
 
@@ -313,9 +314,11 @@ class Muscles:
         a, self.guess = share(A / size[:, None], (need + slack) / size, low, self.power, guess=self.guess)
         k = np.where(a > self.active, 1 - np.exp(-dt / RISE), 1 - np.exp(-dt / FALL))
         self.active = self.active + (1 if self.begins else k) * (a - self.active)  # at a cut they are as tense already as they have to be
-        self.begins = False
         self.asked_for, self.torque, self.made, self.levers, self.holds = a, need, A @ a, L, P
         self.pull = self.active * self.strong * good
+        taut = np.maximum(self.pull / self.strong - self.calm - SLACK, 0)
+        self.taut = self.taut + (1 if self.begins else 1 - np.exp(-dt / EASES)) * (taut - self.taut)
+        self.begins = False
         self.length = self.short(line, np.clip(self.pull / self.strong, 0, 1))
         self.lift = self.skin()
         return self.lift
@@ -435,8 +438,8 @@ class Muscles:
         self.cord_of = np.array(self.cord_of)
 
     def firm(self):
-        """0 to 1 for every point of the skin: how tense the flesh below is"""
-        return self.firmness @ self.active
+        """0 to 1 for every point of the skin: how tense the muscles below are, beyond what relaxed standing takes"""
+        return self.firmness @ self.taut
 
     def mesh(self, m, sides=10, rings=14):
         """the meat of one muscle as a closed body, where it is now -> points, faces. Its volume stays the same however short it gets"""

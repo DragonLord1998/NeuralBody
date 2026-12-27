@@ -1,8 +1,9 @@
 // Muscles on the side of the page: tests/test_flesh.py calls it with a folder it has filled. For every movement <who>_<name>.bin has the bones, thirty
-// moments a second; how far the skin rises goes back in <who>_<name>.up, in thousandths of a millimetre, and how tense the muscles are in .firm
+// moments a second; how far the skin rises goes back in <who>_<name>.up, in thousandths of a millimetre, how tense the muscles are in .firm,
+// and how the flesh above them moves in .flesh
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Skin } from '../js/skin.js';
-import { load } from '../js/tissue.js';
+import { load, Tissue } from '../js/tissue.js';
 
 const folder = process.argv[2];
 const cut = (name) => ((b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length))(readFileSync(`${folder}/${name}`));
@@ -40,7 +41,10 @@ for (const [who, names] of Object.entries(said.who)) {
   skin.all = mesh.faces;
   const { muscles } = new Skin(file, mesh); // of its own, so that they begin where Python begins
   const size = 12 * skin.names.length;
+  const flesh = new Tissue(file);
   for (const name of names) {
+    let calm = 0;
+    const seen = [];
     const moves = new Float32Array(cut(`${who}_${name}.bin`));
     const up = [];
     const firm = [];
@@ -48,10 +52,45 @@ for (const [who, names] of Object.entries(said.who)) {
     for (let k = 0; k < moves.length; k += size) {
       up.push(Int16Array.from(muscles.step(moves.subarray(k, k + size), 1 / 30), (v) => Math.round(1e6 * v)));
       firm.push(Float32Array.from(muscles.active));
+      if (!k) flesh.clear();
+      flesh.tauten(muscles.taut);
+      calm = Math.max(calm, ...flesh.pulls);
+      const bones = moves.subarray(k, k + size);
+      if (name !== 'stand') seen.push(Float32Array.from(flesh.step(bones, 1 / 30)));
     }
-    for (const [kind, v] of Object.entries({ up, firm }))
+    if (name === 'stand') check(`${who}: flesh of somebody who stands relaxed is as firm as ever`, calm === 0);
+    for (const [kind, v] of Object.entries({ up, firm, flesh: seen }))
       writeFileSync(`${folder}/${who}_${name}.${kind}`, Buffer.concat(v.map((a) => Buffer.from(a.buffer))));
   }
+
+  // flesh above tensed muscles is firmer, but not what lies above it: fat, and the chest down to the ribs. How far it goes while the body hops
+  const { muscle } = flesh.d;
+  const stands = new Float32Array(cut(`${who}_stand.bin`)).slice(0, size);
+  const ways = [0, 1].map((pull) => {
+    flesh.tauten(new Float64Array(muscles.n).fill(pull));
+    flesh.clear();
+    flesh.step(stands, 1 / 30);
+    const still = flesh.u[0].slice();
+    const far = [0, 0]; // of flesh that is nearly all muscle, and of flesh that is nearly none
+    for (let k = 0; k < 45; k++) {
+      const up = 0.05 * Math.abs(Math.sin((Math.PI * k) / 10));
+      flesh.step(
+        stands.map((v, q) => (q % 12 === 7 ? v + up : v)),
+        1 / 30,
+      );
+      flesh.u[0].forEach((v, q) => {
+        const part = muscle[Math.floor(q / 3)];
+        if (part > 0.8 || part < 0.2) far[part > 0.8 ? 0 : 1] += (v - still[q]) ** 2;
+      });
+    }
+    return far;
+  });
+  const [meat, soft] = [0, 1].map((g) => 1 - Math.sqrt(ways[1][g] / ways[0][g]));
+  check(
+    `${who}: tensed muscles hold their flesh, hardly what is soft above them`,
+    meat > 0.25 && meat < 0.5 && soft < 0.1,
+    `${(100 * meat).toFixed(0)} and ${(100 * soft).toFixed(0)} % less way`,
+  );
 
   // what the page is told: muscles that help to breathe, a load that cannot be seen, and that somebody lies on something
   const tensed = (bones, more) => {
@@ -152,7 +191,7 @@ for (const [who, names] of Object.entries(said.who)) {
   const with_ = skin.step(bones, 1 / 30).offset;
   skin.flexes = false;
   skin.clear();
-  for (let k = 0; k < 60; k++) (skin.step(bones, 1 / 30), none.step(bones, 1 / 30));
+  for (let k = 0; k < 90; k++) (skin.step(bones, 1 / 30), none.step(bones, 1 / 30));
   const [a, b] = [skin.step(bones, 1 / 30), none.step(bones, 1 / 30)];
   const off = (p, q) => p.reduce((m, v, k) => Math.max(m, Math.abs(v - q[k])), 0);
   check(

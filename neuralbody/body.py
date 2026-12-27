@@ -16,7 +16,7 @@ from .circulation import Circulation
 from .layer import APART, USUAL
 from .muscles import Muscles
 from .shape import measure
-from .tissue import NETWORK, Tissue
+from .tissue import NETWORK, Tissue, firmer
 
 BURNS = 89.0  # W for every kg of fully tensed muscle that does not move (Umberger et al. 2003, half of it fast fibres)
 MUSCLE = 1060.0  # kg/m3
@@ -46,7 +46,7 @@ class Body:
         self.room = dict(air=22.0, wind=0.15, humid=0.5)
         self.offset = np.zeros((len(c.file_points), 3), np.float32)
         self.values = self.blood.values if self.blood else {}
-        self.work, self.watts, self.long, self.since = 0.0, 0.0, None, 1.0
+        self.work, self.watts, self.long, self.firm = 0.0, 0.0, None, 0.0
         # breathing is worked out in the common pose, the offset is wanted in the axes of the file
         if self.chest:
             made = np.einsum("nk,nkab->nab", s.weights, c.made[s.bones])
@@ -79,10 +79,11 @@ class Body:
             self.blood.step(max(self.work, self.breath.hard * 0.6), dt, **self.room)
             self.values = self.blood.values
         if self.tissue:
-            self.since += dt
-            if self.muscles and self.since > 0.2:  # tensed muscles are firmer; they change slower than the pictures
-                self.since = 0.0
-                self.tissue.tense(1 + 1.2 * self.muscles.firm()[self.nearest()])
+            if self.muscles:  # tensed muscles are firmer
+                firm = self.muscles.firm()[self.nearest()]
+                if np.abs(firm - self.firm).max() > 0.002:
+                    self.firm = firm
+                    self.tissue.tense(firmer(self.tissue.layer.muscle, firm))
             move += self.tissue.step(c.matrices(turns, places), dt)
         self.offset = move[s.one]
         return self

@@ -1,6 +1,6 @@
-// The three loops that cost nearly all the time of tissue.js, as WebAssembly that works on four numbers at once.
+// The four loops that cost nearly all the time of tissue.js, as WebAssembly that works on four numbers at once.
 // The module is put together here, instruction by instruction, so there is nothing to compile and no file nobody can read.
-// All tables are 24 numbers wide (six vectors of four). If the browser cannot do this, fast() gives null and tissue.js uses its own loops.
+// The tables of the network are 24 numbers wide (six vectors of four). If the browser cannot do this, fast() gives null and tissue.js uses its own loops.
 
 const WIDE = 24;
 const I32 = 0x7f;
@@ -67,6 +67,24 @@ const code = (params, ints, vectors, body) => {
   return { params, bytes: [...small(bytes.length), ...bytes] };
 };
 
+// at, its end, of, by, table, out: out = thin matrix x table, for tables of so many vectors of four
+// prettier-ignore
+const sparse = (wide) => {
+  const all = (f) => [0, 1, 2, 3, 4, 5].slice(0, wide).flatMap(f);
+  return code(6, 3, 1 + wide, until(0, 1, [
+    ...all((k) => [...nothing, ...set(10 + k)]),
+    ...get(0), ...read, ...number(4), ...times, ...set(6), ...get(0), ...number(4), ...add, ...read, ...number(4), ...times, ...set(7),
+    ...until(6, 7, [
+      ...get(2), ...get(6), ...add, ...read, ...number(16 * wide), ...times, ...get(4), ...add, ...set(8),
+      ...get(3), ...get(6), ...add, ...spread, ...set(9),
+      ...all((k) => [...get(10 + k), ...get(9), ...get(8), ...take(16 * k), ...vtimes, ...vadd, ...set(10 + k)]),
+      ...step(6, 4),
+    ]),
+    ...all((k) => [...get(5), ...get(10 + k), ...put(16 * k)]),
+    ...step(0, 4), ...step(5, 16 * wide),
+  ]));
+};
+
 // prettier-ignore
 const LOOPS = {
   // table, its end, bytes of one row, weights, out: out += table x weights
@@ -77,19 +95,9 @@ const LOOPS = {
     ...each((k) => [...get(4), ...get(8 + k), ...put(16 * k)]),
     ...step(4, 4 * WIDE),
   ])),
-  // at, its end, of, by, table, out: out = thin matrix x table
-  thin: code(6, 3, 7, until(0, 1, [
-    ...each((k) => [...nothing, ...set(10 + k)]),
-    ...get(0), ...read, ...number(4), ...times, ...set(6), ...get(0), ...number(4), ...add, ...read, ...number(4), ...times, ...set(7),
-    ...until(6, 7, [
-      ...get(2), ...get(6), ...add, ...read, ...number(4 * WIDE), ...times, ...get(4), ...add, ...set(8),
-      ...get(3), ...get(6), ...add, ...spread, ...set(9),
-      ...each((k) => [...get(10 + k), ...get(9), ...get(8), ...take(16 * k), ...vtimes, ...vadd, ...set(10 + k)]),
-      ...step(6, 4),
-    ]),
-    ...each((k) => [...get(5), ...get(10 + k), ...put(16 * k)]),
-    ...step(0, 4), ...step(5, 4 * WIDE),
-  ])),
+  thin: sparse(6),
+  // the same for a table of four columns: the way of each point, and nothing
+  over: sparse(1),
   // table, its end: nothing below 0
   positive: code(2, 0, 0, until(0, 1, [...get(0), ...get(0), ...take(0), ...nothing, ...vmost, ...put(0), ...step(0, 16)])),
 };
@@ -116,7 +124,7 @@ export function fast(arrays, wide) {
     let size = 16;
     for (const v of Object.values(arrays)) size += (v.byteLength + 31) & ~15;
     const memory = new WebAssembly.Memory({ initial: Math.ceil(size / 65536) });
-    const { dense, thin, positive } = new WebAssembly.Instance(module, { js: { memory } }).exports;
+    const { dense, thin, over, positive } = new WebAssembly.Instance(module, { js: { memory } }).exports;
     let at = 16;
     const out = {};
     for (const [k, v] of Object.entries(arrays)) {
@@ -130,6 +138,7 @@ export function fast(arrays, wide) {
       arrays: out,
       dense: (table, a, weights, row, _, to) => (dense(from(table), end(table), 4 * a, from(weights) + 4 * WIDE * row, from(to)), to),
       thin: (rows, of, by, table, _, to) => (thin(from(rows), end(rows) - 4, from(of), from(by), from(table), from(to)), to),
+      over: (rows, of, by, table, to) => (over(from(rows), end(rows) - 4, from(of), from(by), from(table), from(to)), to),
       positive: (v) => (positive(from(v), end(v)), v),
     };
   } catch {

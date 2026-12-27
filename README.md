@@ -28,7 +28,7 @@ body.room["air"] = 8                     # degrees C
 - [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler). The floor carries the feet; whoever sits or lies is carried by what is under them, which is found from the movement alone. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker; fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel.
 - [x] **Breathing.** Twelve pairs of ribs on their own axes (pump handle above, bucket handle below), a diaphragm, a belly, two closed lungs. Work leaves an oxygen debt that is paid back while the breath calms down; neck and belly muscles help when it is hard.
 - [x] **Circulation.** Heartbeat, two temperatures, blood in the skin of each region, pressed skin, cold, sweat that dries and runs down, water from outside.
-- [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles make the tissue above them firmer. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it.
+- [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles are firmer, and what lies above them moves less; fat and gland stay as soft as they are, so a chest does not get firm with the muscle under it. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it.
 - [x] **Soft tissue, muscles, breath and water on a web page**, in a worker, for any page that draws a character: see [below](#on-a-web-page).
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
 
@@ -133,8 +133,9 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Skin that turns over in a jump | at most 6 of 42,447 faces on Alex, none on the heavier Sam; 71 and 2 if the skin is not evened out |
 | Standing still | the chest hangs 16 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
 | Springs alone, against the network, standing | hang at the same place: up to 1.3 mm apart on Alex, 0.2 mm on Sam; blending from one to the other moves the skin by less than 0.1 mm a moment |
+| Flesh above fully tensed muscles, while the body hops | moves 38 % less on Alex, 37 % on Sam; what is soft down to the ribs 6 and 2 % less; somebody who stands relaxed hangs exactly as without |
 | Python and browser version | the same to 0.01 mm; with the breath, from a prepared file, to 0.1 mm |
-| Muscles on a page against Python: standing, squats, jumps, arms up, walking, sitting, lying | the skin within 0.1 mm at the very same moment, the tension within 0.1 % |
+| Muscles on a page against Python: standing, squats, jumps, arms up, walking, sitting, lying | the skin within 0.1 mm at the very same moment, the tension within 0.1 %, the flesh with tensed muscles under it within 0.7 mm |
 | Skin that turns over above flesh and muscles on a page | at most 15 of 42,605 faces on Alex, 0.02 % of the skin; none on Sam |
 | Water on a page, under a shower | a step every tenth of a second at most: 8 ms of the processor on Alex, 5 on Sam, spread over four moments, up to 3 ms in one of them; nothing while nobody is wet |
 | After a cut | the worker needs about 0.07 s until the flesh hangs still; the page shows the old skin meanwhile, and no picture is late |
@@ -144,14 +145,14 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 
 | | Springs alone | With the network |
 | --- | --- | --- |
-| Sam, jumping jacks | 44 and 44 % | 30 and 29 % |
-| Heavier Sam, running | 37 and 38 % | 24 and 26 % |
-| Alex, jumping jacks | 43 and 43 % | 22 and 26 % |
+| Sam, jumping jacks | 38 and 36 % | 30 and 29 % |
+| Heavier Sam, running | 33 and 33 % | 24 and 26 % |
+| Alex, jumping jacks | 42 and 44 % | 22 and 26 % |
 | Alex, running | 47 and 47 % | 23 and 26 % |
 | Sam, jumping jacks, points 20 mm apart, as on a page | 43 and 40 % | 37 and 33 % |
 | Alex, jumping jacks, points 20 mm apart, as on a page | 35 and 41 % | 24 and 28 % |
 
-The springs alone hang where the network lets them hang. That is worked out, not learned: `follow` in `tissue.py` lets the network come to rest in six positions and pulls the springs so that they rest there too. With points 20 mm apart it brings them nearer to the simulation, from 46 and 45 % on Sam and 46 and 46 % on Alex to what the table says. The rows with points 11 mm apart were measured before that.
+The springs alone hang where the network lets them hang. That is worked out, not learned: `follow` in `tissue.py` lets the network come to rest in six positions and pulls the springs so that they rest there too. With points 20 mm apart it brings them nearer to the simulation, from 46 and 45 % on Sam and 46 and 46 % on Alex to what the table says. With points 11 mm apart, which only Python uses, it helps Sam (from 44 and 44 % to 38 and 36 %) but not Alex: 43 and 43 % became 42 and 44 %, and with the points strewn another way (`seed=5`) 43 and 43 % became 43 and 50 %. There the network, or `Body(character, apart=0.020)`, is the better choice.
 
 The widths over which the skin is evened out (20 mm where flesh is firm, 50 mm where it hangs) were chosen on these same clips, and on the walk and the jump below; the network itself has not seen them.
 
@@ -241,7 +242,7 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 - Turning the forearm, moving the shoulder blade, fingers and face have no muscles.
 - Values are worked out for all points, also below painted clothes. Clothes do not keep heat or soak up sweat.
 - The breath is drawn on the skin of the trunk only; the spine does not stretch.
-- On a page, tensed muscles do not make the flesh above them firmer, as they do in Python: the next thing worth doing. The demo page plays back what Python worked out.
+- How much firmer a tensed muscle is (2.2 times at most) is our own estimate, and the slow simulation knows nothing of it: the springs and the network are only told that the place is firmer. The demo page plays back what Python worked out.
 - Water on a page wets, warms and cools the skin, not the body: nobody shivers in a cold shower. Every point goes with one bone there, so near a bent joint water may be a centimetre off. Hair does not hold any.
 - The dome of the diaphragm goes farther down in a full breath (40 to 72 mm for 1.5 litres) than most measurements on people.
 

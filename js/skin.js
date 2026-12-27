@@ -147,9 +147,10 @@ export class Skin {
   // -> { offset, normals }, three numbers for each point: the offset is added to the points of the file before the bones move them
   step(bones, dt, air = 0, offset = new Float32Array(3 * this.n), normals = new Float32Array(3 * this.n), more) {
     const { moving, turning, points, x, flat, home } = this;
+    const lift = this.pull(bones, dt, more);
     offset.set(this.tissue.step(bones, dt));
     this.breathe(air, offset);
-    this.flex(bones, dt, offset, more);
+    if (lift) this.flex(lift, offset);
     for (let k = 0; k < moving.length; k++) for (let i = 3 * moving[k], e = i + 3; i < e; i++) x[i] = points[i] + offset[i];
     const turned = this.normals(x);
     normals.set(this.calm ?? home);
@@ -157,13 +158,20 @@ export class Skin {
     return { offset, normals };
   }
 
-  // the skin above muscles rises along its normals
-  flex(bones, dt, offset, more) {
-    const { muscles, flexes, points, x } = this;
-    if (!muscles || (!flexes && !this.much && !this.rises)) return;
+  // the muscles pull: the flesh above them gets firmer, and the skin rises by so much
+  pull(bones, dt, more) {
+    const { muscles, flexes } = this;
+    if (!muscles || (!flexes && !this.much && !this.rises)) return null;
     this.much = Math.min(Math.max(this.much + ((flexes ? 1 : -1) * Math.min(dt, 0.1)) / COMES, 0), 1);
     const lift = muscles.step(bones, dt, more);
     if (this.much < 1) for (let o = 0; o < lift.length; o++) lift[o] *= this.much;
+    this.tissue.tauten(muscles.taut, this.much);
+    return lift;
+  }
+
+  // the skin above muscles rises along its normals
+  flex(lift, offset) {
+    const { muscles, points, x } = this;
     const { one } = this.d;
     const { out, lifted } = this;
     const quiet = muscles.quiet || !this.much;

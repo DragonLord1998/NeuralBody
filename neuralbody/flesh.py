@@ -9,6 +9,7 @@ import gzip
 from pathlib import Path
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from .blood import ZONES
 from .breathing import Chest
@@ -45,7 +46,7 @@ def zones(c):
     return dict(zone_many=np.bincount(at, minlength=len(w)).astype(np.uint8), zone_of=of.astype(np.uint8), zone_by=np.round(by).astype(np.uint8))
 
 
-def muscles(c):
+def muscles(c, tissue):
     """what js/muscles.js needs: the parts of the body, the ways of the muscles, and how the skin follows each"""
     m = Muscles(c)
     d, s = m.dynamics, m.shape
@@ -69,7 +70,18 @@ def muscles(c):
     a |= dict(cord_muscle=byte(m.cord_of), cord_at=cords.row.astype(int), cord_of=byte(cords.col), cord_by=small(cords.data))
     a |= dict(rides=byte(s.bones[np.arange(len(order)), s.weights.argmax(1)][order]))  # the bone every point goes with most
     assert len(c.names) < 256
-    return a, dict(muscles=m.names, parts=SEGMENTS)
+    return a | firms(tissue, m), dict(muscles=m.names, parts=SEGMENTS)
+
+
+def firms(tissue, m):
+    """which muscles make each point of the soft layer firmer, and how much of what it gives way is muscle"""
+    layer = tissue.layer
+    F = m.firmness[cKDTree(m.shape.points).query(layer.points)[1]].tocsr()
+    F.data[F.data < 0.02] = 0  # what hardly counts
+    F.eliminate_zeros()
+    F = F.multiply(1 / np.maximum(np.asarray(F.sum(1)), 1e-9)).tocsr()
+    F.sort_indices()
+    return dict(firm_many=np.diff(F.indptr).astype(np.uint8), firm_of=F.indices.astype(np.uint8), firm_by=small(F.data), muscle=small(layer.muscle))
 
 
 def total(points):
@@ -81,8 +93,9 @@ def total(points):
 def prepare(character, apart=APART):
     """-> the bytes of the file"""
     c = character
-    pull, names = muscles(c)
-    arrays = Tissue(c, apart=apart).arrays() | breath(c) | zones(c) | pull | dict(sum=total(c.file_points))
+    tissue = Tissue(c, apart=apart)
+    pull, names = muscles(c, tissue)
+    arrays = tissue.arrays() | breath(c) | zones(c) | pull | dict(sum=total(c.file_points))
     return gzip.compress(pack(arrays, bones=c.names, zones=ZONES, **names), 9, mtime=0)
 
 
