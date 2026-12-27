@@ -21,7 +21,7 @@ let flows = null; // what is said about water: { streams, still, rubs }
 let water = null; // on the skin, as soon as there is any
 let work = null; // what is still to be done of its last step
 let wetter = false; // has it changed since the colours were worked out
-let wanted = null; // { muscles, network }: whether the page wants them, and the file has them
+let wanted = null; // { muscles, network }: whether the page wants them, and the file has them. muscles: also how far they rise
 let pace = null; // which of them the device has time for
 
 async function start({ from, mesh: as, names, softness, bears, springs, muscles }) {
@@ -34,9 +34,10 @@ async function start({ from, mesh: as, names, softness, bears, springs, muscles 
   bones = new Float32Array(12 * made.names.length);
   made.tissue.bears = bears;
   made.tissue.soften(softness);
-  wanted = { muscles: muscles && Boolean(made.muscles), network: !springs && made.tissue.able };
+  wanted = { muscles: made.muscles ? muscles : false, network: !springs && made.tissue.able };
   if (!wanted.network) made.tissue.tense(1, false);
-  if (!wanted.muscles) made.flexes = made.much = 0;
+  if (!wanted.muscles) made.flexes = false;
+  made.much = made.strong = rises(wanted.muscles);
   pace = new Pace(leaves());
   skin = made;
   postMessage({ t: 'ready', names: made.names });
@@ -45,8 +46,12 @@ async function start({ from, mesh: as, names, softness, bears, springs, muscles 
 // what may be left out, the first one first
 const leaves = () => ['muscles', 'network'].filter((k) => wanted[k]);
 
+// true: as in life; a number: so many times as far, up to twice
+const rises = (muscles) => (muscles === true ? 1 : Math.min(Math.max(Number(muscles) || 0, 0), 2));
+
 function share() {
-  skin.flexes = wanted.muscles && pace.has('muscles');
+  skin.flexes = Boolean(wanted.muscles) && pace.has('muscles');
+  skin.strong = rises(wanted.muscles);
   skin.tissue.lean(wanted.network && pace.has('network'));
 }
 
@@ -85,7 +90,7 @@ function moment(m) {
   const ms = performance.now() - began;
   last = m.time;
   const back = [offset, normals, ...Object.values(values || {})].map((v) => v.buffer).filter(Boolean); // `drips` is a plain list
-  postMessage({ t: 'skin', run, time: m.time, offset, normals, values, ms, springs: !tissue.network, muscles: Boolean(skin.flexes) }, back);
+  postMessage({ t: 'skin', run, time: m.time, offset, normals, values, ms, springs: !tissue.network, muscles: skin.flexes && wanted.muscles }, back);
   if (pace.took(ms)) share();
 }
 
@@ -95,8 +100,9 @@ globalThis.onmessage = ({ data: m }) => {
   if (m.t === 'moment') return moment(m);
   if (m.t === 'press') return skin.colour?.press(m);
   if (m.t === 'soften') return skin.tissue.soften(m.softness);
-  wanted.muscles = m.muscles && Boolean(skin.muscles);
-  pace.begin(leaves(), m.muscles);
+  const same = Boolean(wanted.muscles) === Boolean(m.muscles);
+  wanted.muscles = skin.muscles ? m.muscles : false;
+  if (!same || m.muscles === true) pace.begin(leaves(), Boolean(m.muscles)); // a slider that is moved is no new try for a device that was too slow
   share();
 };
 postMessage({ t: 'here' });

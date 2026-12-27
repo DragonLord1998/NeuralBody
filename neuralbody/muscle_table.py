@@ -107,6 +107,30 @@ TABLE = [
     ("toe benders", 423.2 + 907.8, 0.050, 0.247, (0.05, 0.65), "shin .30 .008 -.018 > shin .88 -.012 -.020 > shin/foot .008 -.018 -.020 > foot .90 -.006 -.008"),
 ]  # fmt: skip
 
+# How thick the meat is at rest and at full pull while the joint is held where it is, in mm: ultrasound on people, means.
+#   gastrocnemius, soleus   Maganaris et al. 1998, PMC2231202: 6 men, foot at a right angle
+#   rectus femoris          Chauhan et al. 2013, doi 10.1186/2193-1801-2-548: 15 men who play football, knee bent by 75 degrees
+#   biceps femoris          Lin et al. 2024, doi 10.3389/fphys.2024.1506553: 50 women
+#   gluteus maximus         Jeong et al. 2017, Phys Ther Rehabil Sci 6:7-13: 22 men, leg lifted behind; mean of two examiners
+#   biceps                  Hahn et al. 2017, doi 10.14474/ptrs.2017.6.3.152: 13 women and 23 men, elbow at a right angle. Only the gain is used,
+#                           5.4 mm: at rest it says 6 mm, which cannot be the whole muscle
+#   brachialis              doi 10.1152/japplphysiol.01058.2007: 10 people, from the beginning to the end of a long pull at a fifth of their strength
+# The other heads of the thigh are taken to gain as much as the one that was measured. Muscles that are not here only get thicker as they get shorter
+THICK = {
+    "gastrocnemius inner": (17.1, 16.9),
+    "gastrocnemius outer": (15.2, 22.0),
+    "soleus": (15.1, 21.0),
+    "rectus femoris": (28.8, 33.9),
+    "vastus lateralis": (28.8, 33.9),
+    "vastus medialis": (28.8, 33.9),
+    "biceps femoris long": (26.2, 30.9),
+    "semitendinosus": (26.2, 30.9),
+    "gluteus maximus upper": (23.8, 30.5),
+    "gluteus maximus lower": (23.8, 30.5),
+    "biceps": (28.0, 33.4),
+    "brachialis": (27.7, 30.9),
+}
+
 # cords that stand out under the skin when they are pulled: muscle, from which hold to which, how thick (m), name
 CORDS = [
     ("wrist benders", 2, 4, 0.0042, "wrist"),

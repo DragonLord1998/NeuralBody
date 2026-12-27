@@ -17,6 +17,7 @@ from people import alex, frames, need_node, run, sam
 from neuralbody import flesh, movements
 from neuralbody.breath import Breath
 from neuralbody.muscles import Muscles
+from neuralbody.shape import SEGMENTS
 from neuralbody.tissue import Tissue, firmer
 
 HERE = Path(__file__).resolve().parents[1]
@@ -100,7 +101,7 @@ def test_muscles_on_a_page():
     node = need_node()
     ways = dict(stand=movements.stand, squats=movements.squats, jumps=movements.jumps, arms=arms_up, walk=movements.walk, sit=movements.sit)
     ways |= dict(lie=movements.lie)
-    want, slow = {}, {}
+    want, slow, chest = {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         for who, c in (("alex", alex()), ("sam", sam())):
@@ -110,6 +111,10 @@ def test_muscles_on_a_page():
             order = np.argsort(m.shape.first)
             t = Tissue(c, apart=flesh.APART)
             above = cKDTree(m.shape.points).query(t.layer.points)[1]
+            s = m.shape
+            front = (s.up[above] > 0.55) & (s.up[above] < 0.85) & (t.layer.points[:, 2] > s.joint["chest"][2])
+            chest[who] = np.flatnonzero(front & np.isin(s.segment[above], [SEGMENTS.index(k) for k in ("chest", "spine")])).tolist()
+            assert len(chest[who]) > 10
             a = flesh.muscles(c, t)[0]
             at = np.repeat(np.arange(len(order)), a["thick_many"])
             room = np.bincount(a["thick_of"], a["thick_by"][0] * a["thick_by"][1] * m.shape.area[order][at], m.n)
@@ -131,7 +136,7 @@ def test_muscles_on_a_page():
         for _ in range(20 * 60):  # until both halves of a hard breath have been there
             breath.step(1.0, 0.05)
             helps |= breath.helpers()
-        (d / "moves.json").write_text(json.dumps(dict(who={who: list(ways) for who in ("alex", "sam")}, helps=helps)))
+        (d / "moves.json").write_text(json.dumps(dict(who={who: list(ways) for who in ("alex", "sam")}, helps=helps, chest=chest)))
         done = subprocess.run([node, HERE / "tests" / "muscles.mjs", d], capture_output=True, text=True)
         print(done.stdout.rstrip(), done.stderr[-2000:])
         for (who, name), (up, firm, soft) in want.items():

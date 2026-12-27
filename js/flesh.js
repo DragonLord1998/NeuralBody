@@ -25,7 +25,8 @@
 // effort      { role: 0..1 }, how hard an engine says the joints work; muscles then tighten also where the movement does not show it
 // rests       names of the parts of the body that lie on something, as in dynamics.py; left out, it is found out
 // helps       { muscle: 0..1 }, muscles that help to breathe, as `helpers()` of breath.py gives them
-// muscles     false: none show. flesh.muscles = false switches them off later; a device that is too slow does so by itself, for as long as it is
+// muscles     false: none show; true: as in life; a number up to 2: so many times as far, for a slider. How firm the flesh is stays as in life.
+//             flesh.muscles = ... changes it later. A device that is too slow leaves them out by itself, for as long as it is
 // offset      metres, three for each point, to be added to the points of the file before the bones move them
 // press       flesh.press({ at, size, kpa }): something presses there from now on, until it is called with kpa: 0. The skin pales. at: number of a point
 //
@@ -134,7 +135,7 @@ class Flesh {
     this.#worker.postMessage({ t: 'soften', softness });
   }
 
-  /** false: muscles do not show. It is false by itself while a device is too slow, and always if the file has none */
+  /** true or a number: how far muscles show; false: not at all. It is false by itself while a device is too slow, and always if the file has none */
   get muscles() {
     return this.#muscles;
   }

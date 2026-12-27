@@ -8,7 +8,7 @@ import { read, Tissue } from './tissue.js';
 const PIECE = 700; // points of the skin above muscles whose normals are worked out together
 const SEEN = 0.005; // a change of the skin below that needs no new normals, as part of the distance to the next point: at most about half a degree
 const FINE = 0.0002; // metres: points closer than this count as so far apart
-const COMES = 1.2; // seconds in which the muscles come when they are switched on, and go
+const COMES = 1.5; // seconds in which the muscles come when they are switched on, and go: under 0.1 mm a picture on somebody who stands ready to jump
 const CLOSE = 0.0003; // metres: a mesh whose points lie further from those of the file on average is another one
 
 export class Skin {
@@ -22,7 +22,8 @@ export class Skin {
     this.home = Float32Array.from(normals);
     this.muscles = d.thick_many ? new Muscles(d) : null; // nor muscles
     this.flexes = Boolean(this.muscles); // switch them off here
-    this.much = this.flexes ? 1 : 0;
+    this.strong = 1; // how far they rise: 1 as in life
+    this.much = this.flexes ? 1 : 0; // and just now, on the way there
     this.stirs(faces);
     if (this.muscles) this.swells(faces);
     this.colour = d.zone_many ? new Colour(d, this.points) : null; // files made before 28 December 2026 have no zones
@@ -56,7 +57,7 @@ export class Skin {
     const { d, n } = this;
     const { one } = d;
     const many = d.thick_many.length;
-    const lifts = Uint8Array.from(d.thick_many, (k) => (k ? 1 : 0));
+    const lifts = Uint8Array.from(d.thick_many, (k, o) => (k || d.round_many?.[o] ? 1 : 0));
     for (const o of d.cord_at) lifts[o] = 1;
     const all = Uint32Array.from({ length: n }, (_, i) => i);
     this.lifted = all.filter((i) => lifts[one[i]]);
@@ -162,10 +163,11 @@ export class Skin {
   pull(bones, dt, more) {
     const { muscles, flexes } = this;
     if (!muscles || (!flexes && !this.much && !this.rises)) return null;
-    this.much = Math.min(Math.max(this.much + ((flexes ? 1 : -1) * Math.min(dt, 0.1)) / COMES, 0), 1);
+    const [to, step] = [flexes ? this.strong : 0, Math.min(dt, 0.1) / COMES];
+    this.much += Math.min(Math.max(to - this.much, -step), step);
     const lift = muscles.step(bones, dt, more);
-    if (this.much < 1) for (let o = 0; o < lift.length; o++) lift[o] *= this.much;
-    this.tissue.tauten(muscles.taut, this.much);
+    if (this.much !== 1) for (let o = 0; o < lift.length; o++) lift[o] *= this.much;
+    this.tissue.tauten(muscles.taut, Math.min(this.much, 1)); // how firm the flesh is stays as in life
     return lift;
   }
 

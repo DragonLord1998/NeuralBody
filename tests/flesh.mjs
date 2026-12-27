@@ -366,7 +366,7 @@ for (let k = 0; k < 60; k++) {
   const bones = moves.subarray(k * size, (k + 1) * size);
   want = plain.step(bones, k ? 1 / 30 : 1 / 30, 0.2);
   flesh.moment({ time: k / 30, bones: other(bones), air: 0.2 });
-  await wait(flesh.ms > 25 ? 60 : 30);
+  await until(() => flesh.idle); // on a busy computer a moment would be left out otherwise
   flesh.at(k / 30);
 }
 await until(() => flesh.at(59 / 30) && flesh.idle);
@@ -459,6 +459,14 @@ check(
   turnedOff.after > 1 && turnedOff.after < 25 && turnedOff.wet.some((v) => v > 0.3),
   `after ${turnedOff.after.toFixed(1)} s nothing runs any more, and the skin is wet`,
 );
+const shows = [];
+for (const v of [1.5, false, true]) {
+  flesh.muscles = v;
+  flesh.moment({ time: (clock += 1 / 30), bones: other(alex.stand) });
+  await until(() => flesh.idle);
+  shows.push(flesh.muscles);
+}
+check('muscles take a number, off and on', shows.join() === '1.5,false,true', shows.join(', '));
 flesh.end();
 
 slow = 450; // moments, then it is quick

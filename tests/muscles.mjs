@@ -65,13 +65,14 @@ for (const [who, names] of Object.entries(said.who)) {
 
   // flesh above tensed muscles is firmer, but not what lies above it: fat, and the chest down to the ribs. How far it goes while the body hops
   const { muscle } = flesh.d;
+  const chest = new Set(said.chest[who]);
   const stands = new Float32Array(cut(`${who}_stand.bin`)).slice(0, size);
   const ways = [0, 1].map((pull) => {
     flesh.tauten(new Float64Array(muscles.n).fill(pull));
     flesh.clear();
     flesh.step(stands, 1 / 30);
     const still = flesh.u[0].slice();
-    const far = [0, 0]; // of flesh that is nearly all muscle, and of flesh that is nearly none
+    const far = [0, 0, 0]; // of flesh that is nearly all muscle, of flesh that is nearly none, and of the front of the chest
     for (let k = 0; k < 45; k++) {
       const up = 0.05 * Math.abs(Math.sin((Math.PI * k) / 10));
       flesh.step(
@@ -81,16 +82,18 @@ for (const [who, names] of Object.entries(said.who)) {
       flesh.u[0].forEach((v, q) => {
         const part = muscle[Math.floor(q / 3)];
         if (part > 0.8 || part < 0.2) far[part > 0.8 ? 0 : 1] += (v - still[q]) ** 2;
+        if (chest.has(Math.floor(q / 3))) far[2] += (v - still[q]) ** 2;
       });
     }
     return far;
   });
-  const [meat, soft] = [0, 1].map((g) => 1 - Math.sqrt(ways[1][g] / ways[0][g]));
+  const [meat, soft, front] = [0, 1, 2].map((g) => 1 - Math.sqrt(ways[1][g] / ways[0][g]));
   check(
     `${who}: tensed muscles hold their flesh, hardly what is soft above them`,
     meat > 0.25 && meat < 0.5 && soft < 0.1,
     `${(100 * meat).toFixed(0)} and ${(100 * soft).toFixed(0)} % less way`,
   );
+  check(`${who}: the chest stays as soft as it is, however tensed the muscle below`, front < 0.1, `${(100 * front).toFixed(0)} % less way`);
 
   // what the page is told: muscles that help to breathe, a load that cannot be seen, and that somebody lies on something
   const tensed = (bones, more) => {
@@ -216,5 +219,22 @@ for (const [who, names] of Object.entries(said.who)) {
     past = now;
   }
   check(`${who}: they go and come softly`, jerk < 5e-4 && off(past, with_) < 5e-4, `${(1000 * jerk).toFixed(2)} mm between two moments at most`);
+  // a page may ask for more than in life, or for less. That is for what is seen; how firm the flesh is stays the same
+  const lifts = (strong, pose) => {
+    const one = new Skin(file, mesh);
+    one.strong = one.much = strong;
+    return [one.pull(pose, 1 / 30).slice(), one.tissue.pulls.slice()];
+  };
+  const [[once, firm], [twice, still]] = [1, 2].map((v) => lifts(v, bones));
+  check(
+    `${who}: twice as far when asked for, and still nothing on somebody who stands`,
+    off(
+      twice,
+      once.map((v) => 2 * v),
+    ) < 1e-6 &&
+      off(firm, still) === 0 &&
+      [0.5, 1, 2].every((v) => lifts(v, stand)[0].every((rise) => rise === 0)),
+    `${(1000 * Math.max(...once)).toFixed(1)} and ${(1000 * Math.max(...twice)).toFixed(1)} mm`,
+  );
 }
 process.exit(wrong ? 1 : 0);

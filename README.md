@@ -25,7 +25,7 @@ body.room["air"] = 8                     # degrees C
 
 ## What works
 
-- [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler). The floor carries the feet; whoever sits or lies is carried by what is under them, which is found from the movement alone. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker; fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel.
+- [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler). The floor carries the feet; whoever sits or lies is carried by what is under them, which is found from the movement alone. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker. One that pulls gets rounder as well, even if it stays as long as it is: thicker in its middle, thinner at its ends, [as measured on people](#muscles-against-people). Fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel.
 - [x] **Breathing.** Twelve pairs of ribs on their own axes (pump handle above, bucket handle below), a diaphragm, a belly, two closed lungs. Work leaves an oxygen debt that is paid back while the breath calms down; neck and belly muscles help when it is hard.
 - [x] **Circulation.** Heartbeat, two temperatures, blood in the skin of each region, pressed skin, cold, sweat that dries and runs down, water from outside.
 - [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles are firmer, and what lies above them moves less; fat and gland stay as soft as they are, so a chest does not get firm with the muscle under it. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it.
@@ -58,7 +58,7 @@ const flesh = await createFlesh({ character: 'alex.flesh', points, normals, face
 flesh.moment({ time, bones, air, values });   // some thirty times a second: seconds, 12 numbers for each bone, litres in the lungs, colour and sweat
 const skin = flesh.at(time - 0.04);           // for each picture: { offset, normals, values }, or null as long as there is nothing yet
 flesh.softness = 1.5;                     // 1 as this body is, 2 twice as soft, 0.5 half
-flesh.muscles = false;                    // they show unless you say so
+flesh.muscles = 1.5;                      // they show as in life unless you say so; a number up to 2 for more or less, false for none
 ```
 
 `offset` is added to the points of the file before the bones move them. The work is done in a worker of its own, also when the page has another address than this repo. Between two moments the skin is blended, so ask for a time a little more than one moment back. A device that is too slow leaves the muscles out, and if that is not enough, the network too: then it goes on with the springs alone (`flesh.springs`). [When there is time again](#a-whole-moment-on-a-page) both come back. The other options are described at the top of [js/flesh.js](js/flesh.js): bones in another order (`names`), and a limit for bones that jump (`bears`).
@@ -127,7 +127,7 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Volume of a muscle over a whole curl | unchanged, while it gets 6 cm shorter |
 | Muscles of somebody who sits, leans back or lies, the most tensed one of the seat, the back and the thighs | 2 to 5, 2 to 12 and 2 to 5 %; if only the feet carried, 100, 13 and 100 % |
 | Who rests, found from the movement alone | in the 120 movements of NeuralMotion, on Alex and on Sam, the 31 that sit or lie, and none of the 89 others |
-| Skin above muscles and tendons | 7.6 mm down to 14.1 mm up |
+| Skin above muscles and tendons (squats, curls, twists, bends, walking) | 7.2 mm down to 14.1 mm up |
 | Skin above muscles of somebody who stands relaxed | does not move at all; when an engine lets them shift their weight or look about, up to 0.7 mm on Alex, 0.4 mm on Sam |
 | Air breathed in, against growth of the closed skin and of the lungs | 0.5, 1.5 and 2.6 litres: within 0.2 % on all three |
 | Quiet breath | 15 a minute, 0.5 litres, diaphragm 13 to 24 mm, skin 6 to 8 mm |
@@ -140,7 +140,7 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Skin that turns over in a jump | at most 6 of 42,447 faces on Alex, none on the heavier Sam; 71 and 2 if the skin is not evened out |
 | Standing still | the chest hangs 16 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
 | Springs alone, against the network, standing | hang at the same place: up to 1.3 mm apart on Alex, 0.2 mm on Sam; blending from one to the other moves the skin by less than 0.1 mm a moment |
-| Flesh above fully tensed muscles, while the body hops | moves 38 % less on Alex, 37 % on Sam; what is soft down to the ribs 6 and 2 % less; somebody who stands relaxed hangs exactly as without |
+| Flesh above fully tensed muscles, while the body hops | moves 38 % less on Alex, 37 % on Sam; what is soft nearly down to the bone 6 and 2 % less, the front of the chest 6 and 7 %; somebody who stands relaxed hangs exactly as without |
 | Python and browser version | the same to 0.01 mm; with the breath, from a prepared file, to 0.1 mm |
 | Muscles on a page against Python: standing, squats, jumps, arms up, walking, sitting, lying | the skin within 0.1 mm at the very same moment, the tension within 0.1 %, the flesh with tensed muscles under it within 0.7 mm |
 | Skin that turns over above flesh and muscles on a page | at most 15 of 42,605 faces on Alex, 0.02 % of the skin; none on Sam |
@@ -148,7 +148,25 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | After a cut | the worker needs about 0.07 s until the flesh hangs still; the page shows the old skin meanwhile, and no picture is late |
 | A web page in Chromium on the laptop below, with `createFlesh` and nothing drawn, while other work ran beside it | 60 pictures a second, 1 ms each on the page, ready after 0.6 s; the worker is timed [below](#a-whole-moment-on-a-page) |
 
-**Soft tissue against the slow simulation.** Two movements the network did not learn from: jumping jacks, which are in no training clip, and running, quicker than in any of them. The error is the distance to the simulation as part of the movement of the soft skin (both root mean square; the skin moves by 3 to 4 mm on Sam and 18 to 20 mm on Alex). The simulation knows only the left half of a body. For the right side the whole body does the movement as in a mirror. The first number is the left side, the second the right one.
+### Muscles against people
+
+A muscle is tensed as hard as it can while its joint stays where it is. How thick it is at rest and then was measured with ultrasound; the skin is what `muscles.py` makes of it, on Sam and on Alex. `python tests/test_muscles.py thick` prints it.
+
+| | On people, mm | Skin above it, mm | Hollow round it, mm |
+| --- | --- | --- | --- |
+| Outer calf and the muscle below it | 15.2 to 22.0, 15.1 to 21.0 ([6 men](https://pmc.ncbi.nlm.nih.gov/articles/PMC2231202/)) | 5.6, 4.9 | 1.4, 1.1 |
+| Inner calf | 17.1 to 16.9 (the same men) | gets thicker only as it gets shorter | |
+| Front of the thigh | 28.8 to 33.9 ([15 men](https://doi.org/10.1186/2193-1801-2-548)) | 3.4, 3.3 | 0.6, 0.7 |
+| Back of the thigh | 26.2 to 30.9 ([50 women](https://doi.org/10.3389/fphys.2024.1506553)) | 2.9, 3.0 | 0.3, 0.8 |
+| Seat | 23.8 to 30.5 ([22 men](https://koreascience.kr/article/JAKO201718155358640.page)) | 5.1, 4.8 | 1.0, 1.0 |
+| Biceps | 5.4 more ([13 women, 23 men](https://doi.org/10.14474/ptrs.2017.6.3.152)) | see the next row | |
+| Round the upper arm, from hanging loosely to bent and tensed | 9 more in 175 women, 25 in 188 men; 16 and 35 in those who [play football for a living](https://doi.org/10.3390/sports12030069) | 12, 14 | |
+
+Two thirds of it is there at a quarter of full pull, nine tenths at half (the same 15 men). So 1 for `flesh.muscles` is somebody who trains a little: at the arm more than the average woman, less than women who play football for a living, and well below the average man, on Sam too. Turn it up for a stronger body. Somebody who stands relaxed looks the same with any number, and the chest stays as soft. In a deep squat the front of the thigh hardly rises: its muscles are long there, and so thinner.
+
+### Soft tissue against the slow simulation
+
+Two movements the network did not learn from: jumping jacks, which are in no training clip, and running, quicker than in any of them. The error is the distance to the simulation as part of the movement of the soft skin (both root mean square; the skin moves by 3 to 4 mm on Sam and 18 to 20 mm on Alex). The simulation knows only the left half of a body. For the right side the whole body does the movement as in a mirror. The first number is the left side, the second the right one.
 
 | | Springs alone | With the network |
 | --- | --- | --- |
@@ -203,21 +221,24 @@ The file for a page has its points 20 mm apart (`--apart` changes that); in Pyth
 
 ### A whole moment on a page
 
-Thirty a second: flesh, breath, muscles and colour of the prepared file, in ms on the same laptop with other work beside it. First the middle one, then what 95 of 100 stay below. In Node.js, 150 moments of squats, jumps and lifting the arms:
+Thirty a second: flesh, breath, muscles and colour of the prepared file, in ms on the same laptop. First the middle one, then what 95 of 100 stay below. In Node.js, 150 moments of squats, jumps and lifting the arms:
 
 | | Alex | Sam |
 | --- | --- | --- |
-| One plain run, time of the processor | 10.0, 12.0 | 8.0, 9.5 |
-| Three runs, of each moment the quickest | 9.9, 11.7 | 8.0, 9.0 |
-| One plain run by the clock, while other programs took turns on the same core | 21.4, 35.9 | 16.8, 27.1 |
+| One plain run, time of the processor | 5.0, 7.4 | 4.0, 6.0 |
+| Three runs, of each moment the quickest | 4.5, 5.6 | 3.6, 4.4 |
+| One plain run, by the clock | 5.5, 8.0 | 4.6, 6.6 |
+| The same while other programs took turns on the same core (an earlier version) | 21.4, 35.9 | 16.8, 27.1 |
 
-In Chromium, one plain run of eight seconds of jumps on Alex, by the clock:
+The first three rows are from a processor that was cool and had little else to do. With other work beside it, it took about twice as long. When it gets too hot, its clock falls to as little as an eighth.
+
+In Chromium, one plain run of eight seconds of jumps on Alex, by the clock, with a lot of other work beside it:
 
 | | A moment |
 | --- | --- |
-| With muscles | 14.4, 20.7 |
-| Without muscles | 11.1, 13.8 |
-| With muscles and a shower | 17.6, 42.5; the muscles switched themselves off |
+| With muscles | 12.2, 15.6 |
+| Without muscles | 8.8, 11.4 |
+| With muscles and a shower | 14.4, 20.0 |
 
 The tests ask for 14 ms in the second row of the first table, as long as the processor runs at full pace; one that is too hot slows down, and then they say so and do not judge. By the clock a laptop as busy as this one does not keep to that. What somebody sees then is skin that comes a moment later; pictures do not wait for it.
 
@@ -249,6 +270,7 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 - Turning the forearm, moving the shoulder blade, fingers and face have no muscles.
 - Values are worked out for all points, also below painted clothes. Clothes do not keep heat or soak up sweat.
 - The breath is drawn on the skin of the trunk only; the spine does not stretch.
+- How thick muscles get was measured, how much of it arrives at the skin hardly: only [round the upper arm](#muscles-against-people) we found figures. That a layer of fat blurs what moves below it over its own thickness is our estimate. On Sam the points of a thigh lie up to 26 mm apart, so there the edge of a muscle can be no sharper than that.
 - How much firmer a tensed muscle is (2.2 times at most) is our own estimate, and the slow simulation knows nothing of it: the springs and the network are only told that the place is firmer. The demo page plays back what Python worked out.
 - Water on a page wets, warms and cools the skin, not the body: nobody shivers in a cold shower. Every point goes with one bone there, so near a bent joint water may be a centimetre off. Hair does not hold any.
 - The dome of the diaphragm goes farther down in a full breath (40 to 72 mm for 1.5 litres) than most measurements on people.
@@ -283,6 +305,7 @@ Code: [NumPy](https://numpy.org) and [SciPy](https://scipy.org) (BSD), [NeuralCh
 Facts and figures:
 
 - Legs: pull, fibres and angles from the model of [Rajagopal et al. 2016](https://doi.org/10.1109/TBME.2016.2586891). Arms: volumes and cross-sections of [Holzbaur et al. 2007](https://doi.org/10.1016/j.jbiomech.2006.11.011). Trunk: lumbar model of M. Christophy, UC Berkeley 2010. Neck: [Roos et al. 2020](https://doi.org/10.1371/journal.pone.0219954). Ankle levers to compare with: [McCullough et al. 2011](https://doi.org/10.3113/fai.2011.0300)
+- Thickness of tensed muscles and girth of the arm: see [the table](#muscles-against-people)
 - Ribs: [Luu et al. 2021](https://doi.org/10.1152/japplphysiol.01046.2020), pump and bucket handle in quiet and full breaths
 - Sweat of each region: [Taylor and Machado-Moreira 2013](https://doi.org/10.1186/2046-7648-2-4). Highest heartbeat for an age: [Tanaka et al. 2001](https://doi.org/10.1016/s0735-1097(00)01054-8), and how it calms down: [Wang et al. 2006](https://doi.org/10.1109/iembs.2006.259568). Pressed skin: [Schriger and Baraff 1988](https://doi.org/10.1016/s0196-0644(88)80675-9). Warmth: the two-node model of Gagge, Fobelets and Berglund 1986
 - Fat from height and weight: [Deurenberg et al. 1991](https://doi.org/10.1079/bjn19910073). Heat of tensed muscle: [Umberger et al. 2003](https://doi.org/10.1080/1025584031000091678)

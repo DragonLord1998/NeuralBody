@@ -58,6 +58,8 @@ def muscles(c, tissue):
     room = lambda pick: np.bincount(T.col[pick], (T.data * area[T.row])[pick], m.n)
     by = T.data * (room(on | True) / np.maximum(room(on), 1e-12))[T.col]
     row, col, by = (v[on][np.lexsort((T.col[on], T.row[on]))] for v in (T.row, T.col, by))
+    turn = m.round[order].tocsr()
+    turn.sort_indices()
     cords = m.cords[order].tocoo()
     over = np.zeros(len(m.of), int)
     over[m.over] = 1 + m.sheath
@@ -67,6 +69,7 @@ def muscles(c, tissue):
     a |= dict(way_joint=byte(m.way_joint), way_bone=byte(m.way_bone), way_axis=m.way_axis)
     a |= {k: getattr(m, k) for k in ("strong", "fibre", "slant", "volume", "usual", "low", "high", "calm", "line", "meat_long", "meat_stand")}
     a |= dict(thick_many=byte(np.bincount(row, minlength=len(order))), thick_of=byte(col), thick_by=small(by))
+    a |= dict(round_many=byte(np.diff(turn.indptr)), round_of=byte(turn.indices), round_by=small(turn.data))
     a |= dict(cord_muscle=byte(m.cord_of), cord_at=cords.row.astype(int), cord_of=byte(cords.col), cord_by=small(cords.data))
     a |= dict(rides=byte(s.bones[np.arange(len(order)), s.weights.argmax(1)][order]))  # the bone every point goes with most
     assert len(c.names) < 256

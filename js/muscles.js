@@ -12,6 +12,7 @@ const RISE = 0.015; // seconds
 const FALL = 0.05;
 const SOFTLY = 0.02;
 const EASES = 0.1; // as in muscles.py
+const SOON = 0.22;
 const SLACK = 0.03;
 const SETTLES = 0.4;
 const RISES = 0.15;
@@ -42,7 +43,7 @@ export class Muscles {
     const zeros = (sizes) => Object.entries(sizes).forEach(([k, size]) => (this[k] = new Float64Array(size)));
     zeros({ R: 9 * p, at: 3 * p, x: 3 * p, R1: 9 * p, at1: 3 * p, x1: 3 * p, v: 3 * p, L: 3 * p, a: 3 * p, dL: 3 * p, on: p, low: p });
     zeros({ F: 3 * p, M: 3 * p, torque: 3 * p, push: d.sole_of.length, feet: 3 * d.sole_of.length, side: 2 });
-    zeros({ P: 3 * h, f: 3 * h, line: n, axis: 3 * w, need: w, size: w, good: n, least: n, wants: n, amount: n, q: n, fits: w, load: w });
+    zeros({ P: 3 * h, f: 3 * h, line: n, rounder: n, axis: 3 * w, need: w, size: w, good: n, least: n, wants: n, amount: n, q: n, fits: w, load: w });
     zeros({ K: w * w, guess: w, tryx: w, left: w, move: w, s: n });
     this.active = new Float64Array(n).fill(TONE);
     this.length = Float64Array.from(d.usual);
@@ -532,15 +533,17 @@ export class Muscles {
   }
 
   skin() {
-    const { d, n, amount, length, pull, lift } = this;
+    const { d, n, amount, rounder, length, pull, taut, lift } = this;
     const { thick_many: many, thick_of: of, thick_by: by, cord_at, cord_of, cord_by, cord_muscle: whose } = d;
+    const { round_many: rounds, round_of, round_by } = d; // older files have none
     this.quiet = true; // nothing to be seen anywhere
     for (let m = 0; m < n; m++) {
       const more = d.usual[m] / length[m] - 1;
       const beyond = more > d.high[m] ? more - d.high[m] : more < d.low[m] ? more - d.low[m] : 0; // all that relaxed standing does cannot be seen
       const far = Math.abs(beyond);
       amount[m] = (d.volume[m] / d.usual[m]) * (far < 2 * SOFTLY ? (beyond * far) / (4 * SOFTLY) : beyond - Math.sign(beyond) * SOFTLY);
-      if (beyond) this.quiet = false;
+      rounder[m] = rounds && taut[m] ? 1 - Math.exp(-taut[m] / SOON) : 0;
+      if (beyond || rounder[m]) this.quiet = false;
     }
     const cords = Array.from(whose, (m) => {
       const f = Math.max(pull[m] - d.calm[m] - SLACK, 0);
@@ -548,9 +551,10 @@ export class Muscles {
       return (1.25 * f) / (f + 0.25);
     });
     if (this.quiet) return void lift.fill(0);
-    for (let o = 0, k = 0; o < many.length; o++) {
+    for (let o = 0, k = 0, q = 0; o < many.length; o++) {
       let sum = 0;
       for (const end = k + many[o]; k < end; k++) sum += by[k] * amount[of[k]];
+      if (rounds) for (const end = q + rounds[o]; q < end; q++) sum += round_by[q] * rounder[round_of[q]];
       const most = sum > 0 ? 0.015 : 0.008;
       lift[o] = sum < FLAT && sum > -FLAT ? (most / 0.015) * sum : most * Math.tanh(sum / 0.015); // most points hardly move
     }

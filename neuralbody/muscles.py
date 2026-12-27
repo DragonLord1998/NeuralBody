@@ -9,7 +9,7 @@ from scipy.sparse import csr_matrix
 from scipy.spatial.transform import Rotation
 
 from .dynamics import JOINTS, Dynamics
-from .muscle_table import CORDS, TABLE, read
+from .muscle_table import CORDS, TABLE, THICK, read
 from .shape import ABOVE, NEXT, SEGMENTS, measure, ramp
 
 LEAN = 60.0  # kg without fat: the people the table was measured on; pull goes with what a body weighs without fat
@@ -18,6 +18,10 @@ GIVE = 0.049  # how much longer a tendon is at full pull
 TONE = 0.015  # no muscle is ever quite slack
 AGAINST = 0.09  # muscles on the other side hold against it with so much of the effort
 SOFTLY = 0.02  # a muscle begins to show within so much of its thickness, not at once
+SOON = 0.22  # how thick a muscle is grows quickly with the first quarter of its pull, then hardly: Chauhan et al. 2013, see THICK
+# what a muscle gains in its middle comes from a stretch so much broader and longer: a little from its sides, more from its ends
+ASIDE, BEYOND = 1.3, 2.2
+NET = 0.008  # metres: nothing narrower can be seen on a skin whose points lie about a centimetre apart
 EASES = 0.1  # seconds in which the flesh above goes along with a muscle that gets firm
 SLACK = 0.03  # a tendon shows when it is pulled so much harder than in relaxed standing
 RINGS = 5  # places along a muscle where its thickness reaches the skin
@@ -86,7 +90,7 @@ class Muscles:
         self.bone = np.array([c.roles[k] for k in SEGMENTS])
         self.find_ears()
         A, B, O, M, pull, fibre, angle, meat, self.names = [], [], [], [], [], [], [], [], []
-        lean = s.weight * (1 - s.fat_share) / LEAN
+        lean = self.lean = s.weight * (1 - s.fat_share) / LEAN
         for q, m in (("l", 1), ("r", -1)):
             for name, f, l, w, at, way in TABLE:
                 holds = read(way)
@@ -355,16 +359,19 @@ class Muscles:
         beyond = more - np.clip(more, self.low, self.high)
         far = np.abs(beyond)
         up = self.thick @ (then * np.where(far < 2 * SOFTLY, beyond * far / (4 * SOFTLY), beyond - np.sign(beyond) * SOFTLY))
+        up += self.round @ (1 - np.exp(-self.taut / SOON))
         up = np.where(up > 0, 0.015 * np.tanh(up / 0.015), 0.008 * np.tanh(up / 0.015))  # where a muscle gets thin its neighbours move in
         f = np.maximum((self.pull / self.strong - self.calm)[self.cord_of] - SLACK, 0)
         return up + self.cords @ (1.25 * f / (f + 0.25))
 
     def spread_out(self, P):
         """how the skin follows, worked out once in the pose of the file. What a muscle gains in thickness the skin above gains in room: exactly
-        the same volume. The deeper the muscle lies, the wider and flatter that becomes, so fat hides it"""
+        the same volume. A muscle that pulls also gets rounder, even if it stays as long as it is: thicker in its middle, and thinner at its edges
+        and ends. The deeper the muscle lies, the wider and flatter all that becomes, so fat hides it"""
         s = self.shape
         x, n, area = s.file_points, s.file_normal, s.area
-        rows, cols, vals = [], [], []
+        rows, cols, vals, rounder = [], [], [], []
+        full = self.short(self.line, np.zeros(self.n)) / self.short(self.line, np.ones(self.n)) - 1  # thicker by its tendons giving way
         ring = (np.arange(RINGS) + 0.5) / RINGS
         bulge = 1.5 * (1 - (2 * ring - 1) ** 2)
         bulge /= bulge.mean()  # thicker in the middle, but the whole is the same
@@ -381,6 +388,12 @@ class Muscles:
             on = np.flatnonzero(np.isin(name[s.segment], list(set().union(*(near[k] for k in parts)) - {None})))
             long = self.usual[m] / RINGS
             thick = np.sqrt(self.volume[m] / self.usual[m] / np.pi)
+            known = self.names[m][:-2] in THICK
+            if known:
+                rest, tense = 1e-3 * np.array(THICK[self.names[m][:-2]]) * np.sqrt(self.lean)
+                broad = 2 * thick**2 / rest  # half its breadth
+                more = tense - rest - rest * full[m]
+            middle, rim, shows = *np.zeros((2, len(on))), 0.0
             way = np.gradient(axis, axis=0)
             way /= np.linalg.norm(way, axis=1, keepdims=True)
             for k in range(RINGS):
@@ -393,14 +406,32 @@ class Muscles:
                 if not (close & (up > 0.3)).any():
                     continue
                 deep = max(far[close & (up > 0.3)].min(), 0.004)
-                wide = max(0.75 * deep + 0.6 * thick, 0.018)
-                g = up * np.exp(-np.maximum(far**2 - deep**2, 0) / (2 * wide**2)) * np.exp(-0.5 * (t / max(0.8 * long, 0.016)) ** 2)
+                wide = max(0.75 * deep + 0.6 * thick, 0.018)  # flat muscles and those nobody measured: at least so broad
+                if known:  # a layer of soft tissue shows what moves below it as if through a blur as wide as the layer is thick
+                    nearest = on[close & (up > 0.3)][far[close & (up > 0.3)].argmin()]
+                    wide = max(np.hypot(broad / 2, max(deep - rest / 2, s.fat[nearest])), NET)
+                side, ends = np.maximum(far**2 - deep**2, 0) / (2 * wide**2), 0.5 * (t / max(0.8 * long, 0.016)) ** 2
+                g = up * np.exp(-side - ends)
                 g[(g < 0.02 * g.max()) | ~close] = 0
                 total = (g * area[on]).sum()
                 i = np.flatnonzero(g)
                 rows.append(on[i]), cols.append(np.full(len(i), m * RINGS + k)), vals.append(g[i] * bulge[k] * long / total)
+                if known and more > 0:
+                    middle += bulge[k] * up * np.exp(-side - ends)
+                    rim += bulge[k] * up * np.exp(-side / ASIDE**2 - ends / BEYOND**2)
+                    shows = max(shows, min(1.25 * broad / 2 / wide, 1))  # a bell as broad as an arch, with as much below it, is a quarter higher
+            if middle.any():
+                shape = middle - rim * (middle @ area[on]) / (rim @ area[on])  # what the middle gains comes from round it
+                shape *= more * shows / shape.max()
+                shape[np.abs(shape) < 3e-5] = 0
+                room = shape * area[on]
+                shape[shape < 0] *= room[room > 0].sum() / -room[room < 0].sum()
+                i = np.flatnonzero(shape)
+                rounder.append((on[i], np.full(len(i), m), shape[i]))
         size = (len(x), self.n * RINGS)
         self.map = csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), size)
+        rows, cols, vals = map(np.concatenate, zip(*rounder))
+        self.round = csr_matrix((vals, (rows, cols)), (len(x), self.n))  # metres at full pull
         # how much each muscle has to say about the firmness below a point of the skin
         one = csr_matrix((np.ones(self.n * RINGS), (np.arange(self.n * RINGS), np.repeat(np.arange(self.n), RINGS))), (self.n * RINGS, self.n))
         T = self.thick = csr_matrix(self.map @ one)  # metres for every square metre a muscle gets thicker; its rings all do the same

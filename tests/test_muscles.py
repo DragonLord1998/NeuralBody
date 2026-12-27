@@ -3,10 +3,12 @@
 import mujoco
 import nce
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 from neuralbody import movements
 from neuralbody.dynamics import JOINTS, Dynamics
-from neuralbody.muscles import Muscles
+from neuralbody.muscle_table import THICK
+from neuralbody.muscles import SLACK, Muscles
 from neuralbody.shape import ABOVE, SEGMENTS, measure, volume
 from people import alex, frames, heavy, run, sam, who
 
@@ -206,6 +208,57 @@ def test_volume_stays():
     print(f"biceps {1e6 * v.mean():.0f} ml, changes {100 * np.ptp(v) / v.mean():.2f} %, length {100 * long.min():.1f} to {100 * long.max():.1f} cm")
     assert np.ptp(v) / v.mean() < 0.02 and np.ptp(long) > 0.05
     assert np.corrcoef(long, thick)[0, 1] < -0.95, "shorter is thicker"
+
+
+def test_as_thick_as_in_people():
+    """a muscle that is tensed while its joint stays where it is gets rounder, as ultrasound shows it, and the skin above shows most of that"""
+    turn = lambda a, k: Rotation.from_rotvec(np.radians(a) * np.eye(3)[k]).as_matrix()
+    arms = lambda m, bent: {f"{r}_{q}": turn(-bent * (r != "upper_arm"), 0) @ m.hang(q) for q in "lr" for r in ("upper_arm", "forearm", "hand")}
+    for c in (sam(), alex()):
+        m = Muscles(c)
+        s, x = m.shape, m.shape.file_points
+        joint = lambda r: c.file_joints[c.roles[r]]
+
+        def look(bent, tensed):
+            turns = nce.motion.spread(c, arms(m, bent))
+            _, _, line = m.ways(turns, c.places(turns))
+            tight = np.array([float(k in tensed) for k in m.names])
+            m.pull, m.taut = tight * m.strong, np.maximum(tight - m.calm - SLACK, 0)
+            m.length = m.short(line, tight)
+            return m.skin().copy()
+
+        rises = []
+        for group in ("gastrocnemius outer", "soleus"), ("rectus femoris",), ("biceps femoris long",), ("gluteus maximus upper",):
+            tensed = [f"{k}_l" for k in group]
+            up = 1000 * (look(0, tensed) - look(0, ()))
+            grows = max(np.subtract(*THICK[k][::-1]) for k in group)
+            rises.append(f"{group[0]} {grows:.1f} mm, the skin {up.max():.1f}, beside it {up.min():.1f}")
+            assert 0.45 * grows < up.max() < 1.3 * grows and up.min() > -0.5 * up.max(), rises[-1]
+        # around the arm, where it gets thickest: from hanging loosely to bent and tensed
+        a, b = joint("upper_arm_l"), joint("forearm_l")
+        faces = s.faces[np.isin(s.segment[s.faces], [SEGMENTS.index("upper_arm_l"), SEGMENTS.index("forearm_l")]).all(1)]
+        both = [
+            x + s.file_normal * h[:, None]
+            for h in (look(0, ()), look(90, [f"{k}_l" for k in ("biceps", "brachialis", "triceps long", "triceps short")]))
+        ]
+        more = [100 * (round_it(both[1], faces, a + t * (b - a), b - a) - round_it(both[0], faces, a + t * (b - a), b - a)) for t in (0.5, 0.6, 0.7)]
+        print(f"{who(c)}: " + "; ".join(rises) + f"; round the upper arm {max(more):.1f} cm")
+        # Petri et al. 2024: 0.9 and 2.5 cm in 175 women and 188 men, 1.6 and 3.5 cm in those who play football for a living
+        assert 0.7 < max(more) < 3.5
+        gone = (s.area @ m.round) / np.maximum(s.area @ abs(m.round), 1e-12)
+        assert np.abs(gone).max() < 0.02, "it gets rounder, not bigger"
+
+
+def round_it(points, faces, at, way):
+    """how far it is round a closed skin where a plane cuts it"""
+    s = ((points - at) @ way)[faces]
+    ends = []
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        hit = (s[:, i] < 0) != (s[:, j] < 0)
+        t = s[:, i] / np.where(hit, s[:, i] - s[:, j], 1)
+        ends.append(np.where(hit[:, None], points[faces[:, i]] + t[:, None] * (points[faces[:, j]] - points[faces[:, i]]), np.nan))
+    ends = np.array(ends)[:, np.isfinite(ends).any(2).sum(0) == 2]
+    return float(np.linalg.norm(np.nanmax(ends, 0) - np.nanmin(ends, 0), axis=1).sum())
 
 
 def test_fat_hides_muscles():
