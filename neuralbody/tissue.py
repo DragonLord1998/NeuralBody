@@ -18,6 +18,7 @@ import scipy.sparse as sp
 from scipy.spatial import cKDTree
 
 from .layer import APART, FAT_FIRM, USUAL, Layer, square
+from .shape import ramp
 
 STEP, G, HEAVY = 1 / 60, 9.81, 1000.0
 COARSE = 0.036  # metres between the points of the coarse net
@@ -26,8 +27,11 @@ SEEN = 21  # numbers that say how it moves
 WEIGHTS = Path(__file__).with_name("tissue.npz")  # the network
 SPRINGS = Path(__file__).with_name("springs.npz")  # the best springs without a network
 NETWORK = True  # what is used if nobody asks for anything else
-EVEN = 0.020  # metres over which the skin above the points is evened out; without it, coarse skin turns over in a jump
+# metres over which the skin above the points is evened out, or faces turn over in a jump: where flesh is firm, and where it hangs.
+# In between by how far a place gives way under its own weight, from 12 to 30 mm. Firm flesh evened out so widely would move too little
+EVEN, LOOSE, HANGS = 0.020, 0.050, (0.012, 0.030)
 MANY = 8  # steps for one picture at most
+SOFTEST = 1.9  # times softer than the table, beyond that `soften` leaves a place as it is; the network was trained up to 1.7
 
 
 class Net:
@@ -130,21 +134,27 @@ class Tissue:
     step(matrices, dt)    matrices: those of Character.matrices (J x 3 x 4, or J x 12) -> metres for every closed point of the skin
     moved                 the same for the points of the layer, in the file's axes
     tense(times)          how many times firmer than at rest each point is just now (tensed muscles)
+    soften(times)         all of it so many times softer than for this body, or firmer (below 1); it then also hangs lower or higher
     clear()               forget the past, after a cut
     apart                 metres between the points: 0.020 instead of 0.0105 needs about a quarter of the time and is a little less exact
+    bears                 how hard a movement may pull at most, in g; None: as hard as it does. For bones that jump from one picture to the next, as in
+                          a rough recording or a hard cut in a game: up to half of it nothing changes, more is held back. Good movements need none,
+                          and flesh that is held back moves too little: with 2 g four fifths of the way in a jump, with 8 g all of it
     network               False: every point is only a spring of its own, as good as springs can be, and quicker; True: the network corrects them
     """
 
-    def __init__(self, character, use=USUAL, softer=None, weights=None, network=NETWORK, layer=None, firmer=1.0, apart=APART):
+    def __init__(self, character, use=USUAL, softer=None, weights=None, network=NETWORK, layer=None, firmer=1.0, apart=APART, bears=None):
+        self.bears = bears
         self.layer = layer or Layer(character, use=use, softer=softer, apart=apart)
         self.net = Net(self.layer)
         weights = (WEIGHTS if network else SPRINGS) if weights is None else weights
         self.w = {k: v.astype(np.float32) for k, v in (weights if isinstance(weights, dict) else np.load(weights)).items()}
         self.network = network
         self.hold = np.broadcast_to(np.asarray(firmer, float), (self.net.n,)) / self.layer.softer
-        self.anchors = Anchors(self.layer, self.hold)
+        self.anchors, self.softness, self.tensed = Anchors(self.layer, self.hold), 1.0, 1.0
         self.frame = self.layer.frame.astype(np.float32)
-        self.lay = self.layer.spread(EVEN)
+        gives = G / np.ravel(self.net.static(self.hold)[1]) ** 2
+        self.lay = self.layer.spread(EVEN + (LOOSE - EVEN) * ramp(gives, *HANGS))
         self.tense(1.0)
         self.clear()
 
@@ -153,8 +163,18 @@ class Tissue:
         self.f = [np.zeros((self.net.n, 3), np.float32)] * 3
         self.was, self.wait, self.last = [], 0.0, None
 
+    def soften(self, times):
+        """a place that hangs already is not made much softer: a suit would hold it"""
+        self.softness = float(times)
+        self.anchors.hold = ((self.hold / self.softer())[:, None] * self.layer.frame[:, 1]).astype(np.float32)
+        self.tense(self.tensed)
+
+    def softer(self):
+        return np.minimum(self.softness, np.maximum(1.0, SOFTEST * self.hold))
+
     def tense(self, times):
-        firmer = self.hold * times
+        self.tensed = times
+        firmer = self.hold * times / self.softer()
         static, own = self.net.static(firmer)
         w = self.w
         self.a, self.b, self.c = (v.astype(np.float32) for v in springs(own, _tune(static, w)))
@@ -213,33 +233,40 @@ class Tissue:
             turn = R0 + t * (R - R0)
             a = (at - 2 * self.was[0] + self.was[1]) * (slow / STEP**2)
             self.was = [at, self.was[0]]
-            self.advance(self.anchors.load(turn, a))
+            self.advance(self.anchors.load(turn, self.held(a)))
         self.wait = max(self.wait - many * STEP, 0.0)
         self.last, self.past = (x, R), x0
         return self.out()
 
-    def save(self, path):
-        """everything js/tissue.js needs for this character, in one file: a line of JSON, then the numbers"""
-        n, w = self.net, self.w
-        a = dict(a=self.a, b=self.b, c=self.c, size=self.size, most=n.most, frame=self.frame, hold=self.anchors.hold)
-        a |= dict(x=self.layer.file_points, rest=self.layer.frame, one=self.layer.shape.one)
-        thin = dict(bones=self.anchors.w, lay=self.lay)
+    def held(self, a):
+        if not self.bears:
+            return a
+        much, half = np.maximum(np.linalg.norm(a, axis=1, keepdims=True) / G, 1e-9), self.bears / 2
+        return a * np.where(much > half, half * (1 + np.tanh((much - half) / half)) / much, 1)
+
+    def arrays(self):
+        """what js/tissue.js needs of this character. It tunes the springs by itself, so that a page can make the flesh softer or firmer"""
+        n, w, s = self.net, self.w, self.layer.shape
+        like, own = n.static(self.hold)
+        a = dict(like=like, own=own, soft=1 / self.hold, most=n.most[:, 0], x=self.layer.file_points, frame=small(self.frame))
+        tunes = ("tune1", "tune1_start", "tune2", "tune2_start")
+        springs = w if not self.network else {k: v.astype(np.float32) for k, v in np.load(SPRINGS).items()}
+        a |= {f"alone_{k}": springs[k] for k in tunes}  # for a device that is too slow for the network
+        # the closed points in the order in which the file has them first: numbers that hardly jump take less room
+        order = np.argsort(s.first)
+        a["one"] = np.argsort(order)[s.one]
+        thin = dict(bones=self.anchors.w, lay=self.lay[order])
         if self.network:
-            a |= dict(known=self.known, still=self.still)
+            a |= {k: w[k] for k in (*tunes, "static", "start")}
             a |= {f"w_{k}": w[k] for k in ("seen", "far1", "far1_start", "far2", "far2_start", "near", "near_start", "out")}
             thin |= dict(near=n.near, far=n.far, up=n.up, down=n.down)
         for k, m in thin.items():
-            a |= {f"{k}_at": m.indptr, f"{k}_of": m.indices, f"{k}_by": m.data}
-        head, parts, at = {}, [], 0
-        for k, v in a.items():
-            v = np.asarray(v)
-            v = v.astype("<f4" if v.dtype.kind == "f" else "<i4")
-            head[k] = [v.dtype.kind, at, v.size, *v.shape]
-            parts.append(v.tobytes())
-            at += v.nbytes
-        line = json.dumps(dict(neural_tissue=1, arrays=head)).encode()
-        line += b" " * (-(len(line) + 1) % 4) + b"\n"
-        Path(path).write_bytes(line + b"".join(parts))
+            a |= {f"{k}_at": m.indptr, f"{k}_of": m.indices, f"{k}_by": small(m.data)}
+        return a
+
+    def save(self, path):
+        """a file for js/tissue.js alone; flesh.py makes one that also has the breath"""
+        Path(path).write_bytes(pack(self.arrays(), bones=self.layer.shape.character.names))
 
     def out(self):
         self.moved = (self.frame @ self.u[0][:, :, None])[:, :, 0]
@@ -249,3 +276,23 @@ class Tissue:
 def _tune(static, w, xp=np):
     h = xp.tanh(static @ w["tune1"] + w["tune1_start"])
     return h @ w["tune2"] + w["tune2_start"]
+
+
+def small(v):
+    """numbers in half the room: (whole numbers up to 32767, what one of them is worth)"""
+    worth = max(float(np.abs(v).max()), 1e-30) / 32767
+    return np.round(np.asarray(v) / worth).astype("<i2"), worth
+
+
+def pack(arrays, **about):
+    """a line of JSON, {"neural_flesh": 2, ..., "arrays": {name: [kind, where it begins, shape, worth]}}, then the numbers"""
+    head, parts, at = {}, [], 0
+    for name, v in arrays.items():
+        v, worth = v if isinstance(v, tuple) else (np.asarray(v), None)
+        kind = "h" if worth else "f" if v.dtype.kind == "f" else "i"
+        data = v.astype({"h": "<i2", "f": "<f4", "i": "<i4"}[kind]).tobytes()
+        head[name] = [kind, at, list(v.shape), *([worth] if worth else [])]
+        parts.append(data + b"\0" * (-len(data) % 4))
+        at += len(parts[-1])
+    line = json.dumps(dict(neural_flesh=2, **about, arrays=head), separators=(",", ":")).encode()
+    return line + b" " * (-(len(line) + 1) % 4) + b"\n" + b"".join(parts)

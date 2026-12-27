@@ -1,23 +1,55 @@
 // Soft tissue in the browser: the same as neuralbody/tissue.py, without any library. The costly loops are WebAssembly (fast.js).
 //
-//   const tissue = new Tissue(await (await fetch('alex.tissue')).arrayBuffer());   // made by Tissue(character).save('alex.tissue')
-//   const offset = tissue.step(matrices, dt);   // matrices: J x 12, rows of 3 x 4, as Character.matrices gives them
+//   const tissue = new Tissue(await load('alex.flesh'));   // made by `python -m neuralbody prepare alex.glb`
+//   const offset = tissue.step(matrices, dt);              // matrices: J x 12, rows of 3 x 4, as Character.matrices gives them
 //
 // offset: metres for every point of the file (n x 3), added to it before the bones move it. Tensed muscles are not looked at here.
+// flesh.js does all this in a worker, with the breath and the normals.
 
 import { fast } from './fast.js';
 
 const STEP = 1 / 60;
 const G = 9.81;
 const MANY = 8;
+const SOFTEST = 1.9; // as in tissue.py
 
-/** what was saved: a line of JSON that says where each array lies, then the numbers */
+/** an address, or bytes as they come from a file, packed (gzip) or not -> ArrayBuffer */
+export async function load(from) {
+  if (typeof from === 'string' || from instanceof URL) {
+    const answer = await fetch(from).catch(() => null); // no answer, or not allowed to look at it from here
+    if (!answer?.ok) throw new Error(`${from} cannot be loaded${answer ? `: ${answer.status}` : ''}`);
+    from = await answer.arrayBuffer();
+  }
+  const all = new Blob([from]);
+  const [a, b] = new Uint8Array(await all.slice(0, 2).arrayBuffer());
+  if (a !== 0x1f || b !== 0x8b) return all.arrayBuffer(); // some servers unpack it on the way
+  return new Response(all.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+/** what neuralbody/tissue.py packed: a line of JSON that says where each array lies, then the numbers */
 export function read(buffer) {
   const bytes = new Uint8Array(buffer);
   const end = bytes.indexOf(10) + 1;
-  const { neural_tissue, arrays } = JSON.parse(new TextDecoder().decode(bytes.subarray(0, end)));
-  if (neural_tissue !== 1) throw new Error('not a file of Tissue.save, or of another version');
-  const out = { shape: {} };
+  let head = {};
+  try {
+    head = JSON.parse(new TextDecoder().decode(bytes.subarray(0, end)));
+  } catch {} // no such line at all
+  if (head.neural_tissue === 1) return old(buffer, head.arrays, end);
+  if (head.neural_flesh !== 2) throw new Error('not a file of `python -m neuralbody prepare`, or one of another version: make it again');
+  const { arrays, neural_flesh, ...about } = head;
+  const out = { about, shape: {} };
+  for (const [k, [kind, at, shape, worth]] of Object.entries(arrays)) {
+    const many = shape.reduce((a, b) => a * b, 1);
+    out[k] = new { f: Float32Array, i: Int32Array, h: Int16Array }[kind](buffer, end + at, many);
+    if (worth) out[k] = Float32Array.from(out[k], (v) => v * worth);
+    out.shape[k] = shape;
+  }
+  return out;
+}
+
+/** a file as it was up to 27 December 2026, with its springs worked out: NeuralStudio still has some. To be removed when it has changed over */
+function old(buffer, arrays, end) {
+  const out = { about: {}, shape: {} };
   for (const [k, [kind, at, size, ...shape]] of Object.entries(arrays)) {
     out[k] = new (kind === 'f' ? Float32Array : Int32Array)(buffer, end + at, size);
     out.shape[k] = shape;
@@ -68,24 +100,39 @@ function dense(table, a, weights, from, b, out) {
 
 /** the same row again and again */
 const tile = (row, many) => new Float32Array(row.length * many).map((_, i) => row[i % row.length]);
+/** out = row (a numbers) * weights (a x b) + start */
+const line = (row, weights, start, out) => {
+  const b = out.length;
+  for (let k = 0; k < b; k++) {
+    let sum = start[k];
+    for (let i = 0; i < row.length; i++) sum += row[i] * weights[i * b + k];
+    out[k] = sum;
+  }
+  return out;
+};
 const positive = (v) => {
   for (let i = 0; i < v.length; i++) if (v[i] < 0) v[i] = 0;
   return v;
 };
 
 export class Tissue {
-  /** quick: false for the plain loops, to compare */
-  constructor(buffer, quick = true) {
-    const d = (this.d = read(buffer));
-    const n = (this.n = d.shape.a[0]);
+  /** file: what `load` gives, or what `read` makes of it. quick: false for the plain loops, to compare */
+  constructor(file, quick = true) {
+    const d = (this.d = file.shape ? file : read(file));
+    const n = (this.n = d.most.length);
     const table = (k) => new Float32Array(k);
     this.fix = table(n * 3);
     this.m = new Float64Array(n * 12);
     this.moved = table(n * 3);
     this.skin = table((d.lay_at.length - 1) * 3);
     this.offset = table(d.one.length * 3);
-    this.network = 'w_out' in d; // without it every point is a spring of its own
-    if (this.network) this.connect(quick, table);
+    for (const k of ['a', 'b', 'c', 'hold', 'still']) d[k] ??= table(n * 3);
+    d.size ??= table(n);
+    this.network = this.able = 'w_out' in d; // without the network every point is a spring of its own
+    if (this.able) this.connect(quick, table);
+    this.bears = 0; // how hard a movement may pull at most, in g; 0: as hard as it does. See tissue.py
+    this.softness = this.tensed = 1;
+    if (d.like) this.tense();
     this.clear();
   }
 
@@ -94,6 +141,7 @@ export class Tissue {
     const { d, n } = this;
     const f = (this.f = d.shape.w_near[1]);
     const m = d.down_at.length - 1;
+    d.known ??= table(n * f);
     this.seen = table(n * 21);
     this.h = table(n * f);
     this.h3 = table(n * 3 * f);
@@ -109,6 +157,56 @@ export class Tissue {
     for (const k of fixed) busy[`d.${k}`] = d[k];
     this.do = (quick && fast(busy, f)) || { dense, thin, positive };
     for (const [k, v] of Object.entries(this.do.arrays ?? {})) k.startsWith('d.') ? (d[k.slice(2)] = v) : (this[k] = v);
+  }
+
+  /** all of it so many times softer than for this body, or firmer (below 1); a place that hangs already is not made much softer: a suit would hold it */
+  soften(times) {
+    this.softness = times;
+    this.tense();
+  }
+
+  /** times: how many times firmer than at rest each point is just now, one number or n of them. network: false for springs alone, which takes half
+   *  the time */
+  tense(times = this.tensed, network = this.network) {
+    const { d, n, softness } = this;
+    this.tensed = times;
+    this.network = network && this.able;
+    const [tune1, start1, tune2, start2] = ['tune1', 'tune1_start', 'tune2', 'tune2_start'].map((k) => d[(this.network ? '' : 'alone_') + k]);
+    const like = d.shape.like[1];
+    const row = new Float64Array(like);
+    const h = new Float64Array(start1.length);
+    const t = new Float64Array(6);
+    for (let i = 0; i < n; i++) {
+      const softer = Math.min(softness, Math.max(1, SOFTEST / d.soft[i]));
+      const firmer = (times.length ? times[i] : times) / softer;
+      for (let k = 0; k < like; k++) row[k] = d.like[like * i + k];
+      row[0] += Math.log(firmer) / 2; // the two numbers of Net.static that know how firm it is
+      row[3] += Math.log(firmer);
+      line(row, tune1, start1, h);
+      for (let k = 0; k < h.length; k++) h[k] = Math.tanh(h[k]);
+      line(h, tune2, start2, t);
+      let up = 0;
+      let down = 0;
+      for (let q = 0; q < 3; q++) {
+        // `springs` in tissue.py
+        const w = d.own[i] * Math.sqrt(firmer) * Math.exp(1.2 * Math.tanh(t[q]));
+        const z = 0.32 * Math.exp(1.1 * Math.tanh(t[3 + q]));
+        const e = Math.exp(-z * w * STEP);
+        const k = 3 * i + q;
+        const a = 2 * e * Math.cos(w * STEP * Math.sqrt(1 - z * z));
+        const b = -e * e;
+        const c = ((1 - a - b) * G) / (w * w);
+        ((d.a[k] = a), (d.b[k] = b), (d.c[k] = c));
+        d.hold[k] = d.frame[9 * i + 3 + q] / (d.soft[i] * softer);
+        up += c;
+        down += 1 - a - b;
+      }
+      d.size[i] = up / down;
+      if (this.network) line(row, d.static, d.start, d.known.subarray(this.f * i, this.f * (i + 1)));
+    }
+    if (!this.network) return;
+    this.seen.fill(0);
+    d.still.set(this.correct());
   }
 
   /** forget the past, after a cut */
@@ -212,9 +310,9 @@ export class Tissue {
       const by = cz * ax - cx * az;
       const bz = cx * ay - cy * ax;
       for (let q = i * 9; q < i * 9 + 3; q++) {
-        const r0 = d.rest[q];
-        const r1 = d.rest[q + 3];
-        const r2 = d.rest[q + 6];
+        const r0 = d.frame[q];
+        const r1 = d.frame[q + 3];
+        const r2 = d.frame[q + 6];
         axes[q] = ax * r0 + bx * r1 + cx * r2;
         axes[q + 3] = ay * r0 + by * r1 + cy * r2;
         axes[q + 6] = az * r0 + bz * r1 + cz * r2;
@@ -281,12 +379,22 @@ export class Tissue {
         a[q] = ((at[q] - 2 * this.was[0][q] + this.was[1][q]) * slow) / STEP ** 2;
       }
       this.was = [at, this.was[0]];
+      if (this.bears) this.held(a);
       this.advance(this.load(axes, axes0, t, a));
     }
     this.wait = Math.max(this.wait - many * STEP, 0);
     this.last = [x, axes];
     this.past = x0;
     return this.out();
+  }
+
+  /** for bones that jump from one picture to the next: up to half of what is allowed nothing changes, more is held back */
+  held(a) {
+    const half = (this.bears / 2) * G;
+    for (let q = 0; q < a.length; q += 3) {
+      const much = Math.hypot(a[q], a[q + 1], a[q + 2]);
+      if (much > half) for (let p = q, less = (half * (1 + Math.tanh((much - half) / half))) / much; p < q + 3; p++) a[p] *= less;
+    }
   }
 
   out() {

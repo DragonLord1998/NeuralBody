@@ -159,6 +159,9 @@ def test_browser():
 def browser(node, apart, network):
     c = alex()
     t = Tissue(c, apart=apart, network=network)
+    if network:  # and with the options, too
+        t.bears = 3.0
+        t.soften(1.4)
     M = np.array([c.matrices(*f) for f in frames(c, movements.jumps(c, 1.5), 30)], np.float32)
     want, begun = [], time.process_time()
     for m in M:
@@ -172,6 +175,7 @@ def browser(node, apart, network):
             import {{ Tissue }} from {json.dumps((HERE / "js" / "tissue.js").as_uri())};
             const cut = (p) => {{ const b = readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }};
             const t = new Tissue(cut('{d}/alex.tissue')), m = new Float32Array(cut('{d}/m.bin')), k = m.length / {len(M)};
+            if (t.network) {{ t.bears = 3; t.soften(1.4); }}
             const out = [];
             const start = process.cpuUsage().user;
             for (let i = 0; i < {len(M)}; i++) out.push(t.step(m.subarray(i * k, (i + 1) * k), 1 / 30).slice());
