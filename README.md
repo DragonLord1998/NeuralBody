@@ -240,6 +240,8 @@ In Chromium, one plain run of eight seconds of jumps on Alex, by the clock, with
 | Without muscles | 8.8, 11.4 |
 | With muscles and a shower | 14.4, 20.0 |
 
+That is time of the worker. The page itself only mixes the two newest skins, for every picture it draws: `flesh.at` takes 0.1 to 0.15 ms of its thread for the 24,201 points of Alex, where a plain loop took 0.5 (middle one of 600 pictures in Node.js, in turns). While the skin comes in during the first 1.2 s, or in a browser that cannot do four numbers at once, it is the plain loop.
+
 The tests ask for 14 ms in the second row of the first table, as long as the processor runs at full pace; one that is too hot slows down, and then they say so and do not judge. By the clock a laptop as busy as this one does not keep to that. What somebody sees then is skin that comes a moment later; pictures do not wait for it.
 
 **When there is too little time** (`js/pace.js`): if the middle one of thirty moments takes more than 18 ms four times in a row, about four seconds, the muscles are left out, and if that is not enough, the network. The first four seconds do not count, as a page that is still loading makes everything slow. Both come back when there has been time for them for ten seconds, and each time that was wrong it takes twice as long until the next try. Whatever goes or comes is blended over a second or more. `flesh.muscles` and `flesh.springs` say how it is just now; `flesh.muscles = true` tries everything again at once.

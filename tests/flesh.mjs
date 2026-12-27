@@ -459,6 +459,18 @@ check(
   turnedOff.after > 1 && turnedOff.after < 25 && turnedOff.wet.some((v) => v > 0.3),
   `after ${turnedOff.after.toFixed(1)} s nothing runs any more, and the skin is wet`,
 );
+// pictures between two moments: what the page mixes itself, four numbers at once
+for (const up of [0, 0.05]) {
+  flesh.moment({ time: (clock += 1 / 30), bones: other(alex.stand.map((v, k) => (k % 12 === 7 ? v + up : v))) });
+  await until(() => flesh.idle);
+}
+const [late, early, middle] = [0, 1, 0.5].map((v) => {
+  const { offset, normals } = flesh.at(clock - v / 30);
+  return [...offset, ...normals];
+});
+const apart = middle.reduce((m, v, k) => Math.max(m, Math.abs(v - (late[k] + early[k]) / 2)), 0);
+check('between two moments the skin is between the two', apart < 1e-6 && late.some((v, k) => Math.abs(v - early[k]) > 1e-3), mm(apart));
+
 const shows = [];
 for (const v of [1.5, false, true]) {
   flesh.muscles = v;

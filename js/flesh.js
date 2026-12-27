@@ -32,11 +32,14 @@
 //
 // Draw a little more than one moment behind the newest one, so that the skin is there in time.
 
+import { fast } from './fast.js';
+
 const SOFTLY = 1.2; // seconds in which it comes, as somebody is in the picture already
 const FULL = 10; // litres: more fits into no lungs
 const FAINT = 0.01; // litres: breaths that all stay below were meant in cubic metres
 const NOTHING = 0.0002; // litres: less is no breath at all, as when a page lets nobody breathe. A quiet one is 0.5 litres, or 0.0005 cubic metres
 const BREATHS = 3; // so many are looked at
+const HELD = ['offset', 'normals'];
 const MOMENTS = 4; // that may wait for the worker; when it is too slow, the oldest one is left out
 
 /** -> Flesh, as soon as it is ready. Throws if there is no such file, or if it is for another character */
@@ -67,6 +70,7 @@ class Flesh {
   #skins = [];
   #spare = [];
   #busy = false;
+  #held;
   #run = 0; // counts how often the world began anew
   #last = -Infinity;
   #begun = null; // time of the world at which the first skin was there
@@ -74,12 +78,16 @@ class Flesh {
   #air = { many: 0, out: true }; // breaths so far, and whether the last one is out again
   #values = null; // how the skin looks, if that is newer than the last picture
   #home;
+  #quick; // two skins and what is between them, in the memory of the loops that mix them; null if the browser cannot do that
   #many;
   #softness;
   #muscles;
 
   constructor(normals, softness, springs, muscles) {
     this.#home = normals;
+    const room = Object.fromEntries(['offset', 'normals', 'offset0', 'normals0', 'offset1', 'normals1'].map((k) => [k, normals]));
+    this.#quick = fast({ ...room, two: new Float32Array(4) });
+    this.#held = [null, null];
     this.#softness = softness;
     this.names = null; // of the bones, as the file has them
     this.#muscles = muscles;
@@ -204,14 +212,40 @@ class Flesh {
     const u = b.time > a.time ? Math.max(0, Math.min(1, (time - a.time) / (b.time - a.time))) : 1;
     const p = (1 - u) * much;
     const q = u * much;
-    const { offset, normals } = (this.#shown ??= { offset: new Float32Array(home.length), normals: new Float32Array(home.length) });
-    for (let i = 0; i < home.length; i++) {
-      offset[i] = p * a.offset[i] + q * b.offset[i];
-      normals[i] = (1 - much) * home[i] + p * a.normals[i] + q * b.normals[i];
-    }
+    const { offset, normals } = (this.#shown ??= this.#empty());
+    if (much < 1 || !this.#quick)
+      for (let i = 0; i < home.length; i++) {
+        offset[i] = p * a.offset[i] + q * b.offset[i];
+        normals[i] = (1 - much) * home[i] + p * a.normals[i] + q * b.normals[i];
+      }
+    else this.#mix(a, b, p, q);
     this.#shown.values = this.#values;
     this.#values = null;
     return this.#shown;
+  }
+
+  #empty() {
+    const { offset, normals } = this.#quick?.arrays ?? { offset: new Float32Array(this.#home.length), normals: new Float32Array(this.#home.length) };
+    return { offset, normals, values: null };
+  }
+
+  // the same quickly, once the skin is there in full. A skin is brought into the memory of the loop once, and is the later and then the earlier of two
+  #mix(a, b, p, q) {
+    const { arrays, mix } = this.#quick;
+    const held = this.#held;
+    const place = (skin, other) => {
+      let k = held.indexOf(skin);
+      if (k < 0) {
+        k = held[0] === other ? 1 : 0;
+        held[k] = skin;
+        for (const what of HELD) arrays[what + k].set(skin[what]);
+      }
+      return k;
+    };
+    const i = place(a, b);
+    const j = place(b, a);
+    arrays.two.set([p, q]);
+    for (const what of HELD) mix(arrays[what + i], arrays[what + j], arrays.two, arrays[what]);
   }
 
   end() {

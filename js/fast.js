@@ -1,4 +1,4 @@
-// The four loops that cost nearly all the time of tissue.js, as WebAssembly that works on four numbers at once.
+// The loops that cost nearly all the time of tissue.js, and the one that costs the page some, as WebAssembly that works on four numbers at once.
 // The module is put together here, instruction by instruction, so there is nothing to compile and no file nobody can read.
 // The tables of the network are 24 numbers wide (six vectors of four). If the browser cannot do this, fast() gives null and tissue.js uses its own loops.
 
@@ -35,7 +35,8 @@ const add = [0x6a];
 const times = [0x6c];
 const same = [0x46];
 const read = [0x28, 2, 0];
-const spread = [0xfd, 0x09, 2, 0]; // one number into all four places
+const spreads = (at) => [0xfd, 0x09, 2, ...small(at)]; // one number into all four places
+const spread = spreads(0);
 const take = (at) => [0xfd, 0x00, 2, ...small(at)];
 const put = (at) => [0xfd, 0x0b, 2, ...small(at)];
 const vtimes = [0xfd, 0xe6, 0x01];
@@ -98,6 +99,14 @@ const LOOPS = {
   thin: sparse(6),
   // the same for a table of four columns: the way of each point, and nothing
   over: sparse(1),
+  // out, its end, a, b, two numbers: out = the first number x a + the second x b
+  mix: code(5, 0, 2, [
+    ...get(4), ...spreads(0), ...set(5), ...get(4), ...spreads(4), ...set(6),
+    ...until(0, 1, [
+      ...get(0), ...get(5), ...get(2), ...take(0), ...vtimes, ...get(6), ...get(3), ...take(0), ...vtimes, ...vadd, ...put(0),
+      ...step(0, 16), ...step(2, 16), ...step(3, 16),
+    ]),
+  ]),
   // table, its end: nothing below 0
   positive: code(2, 0, 0, until(0, 1, [...get(0), ...get(0), ...take(0), ...nothing, ...vmost, ...put(0), ...step(0, 16)])),
 };
@@ -117,14 +126,14 @@ export function bytes() {
 }
 
 /** arrays: {name: typed array}, all that the loops look at -> the same arrays in the memory of the module, and the loops; or null */
-export function fast(arrays, wide) {
+export function fast(arrays, wide = WIDE) {
   try {
     if (wide !== WIDE) return null;
     const module = new WebAssembly.Module(bytes());
     let size = 16;
     for (const v of Object.values(arrays)) size += (v.byteLength + 31) & ~15;
     const memory = new WebAssembly.Memory({ initial: Math.ceil(size / 65536) });
-    const { dense, thin, over, positive } = new WebAssembly.Instance(module, { js: { memory } }).exports;
+    const { dense, thin, over, mix, positive } = new WebAssembly.Instance(module, { js: { memory } }).exports;
     let at = 16;
     const out = {};
     for (const [k, v] of Object.entries(arrays)) {
@@ -139,6 +148,7 @@ export function fast(arrays, wide) {
       dense: (table, a, weights, row, _, to) => (dense(from(table), end(table), 4 * a, from(weights) + 4 * WIDE * row, from(to)), to),
       thin: (rows, of, by, table, _, to) => (thin(from(rows), end(rows) - 4, from(of), from(by), from(table), from(to)), to),
       over: (rows, of, by, table, to) => (over(from(rows), end(rows) - 4, from(of), from(by), from(table), from(to)), to),
+      mix: (a, b, two, to) => (mix(from(to), (end(to) + 15) & ~15, from(a), from(b), from(two)), to),
       positive: (v) => (positive(from(v), end(v)), v),
     };
   } catch {
