@@ -93,6 +93,7 @@ def test_quick_enough():
 def test_list_for_the_browser():
     """browser.json names what a page loads from here while it runs. All of it is there, and its Python runs alone: with NumPy, but without SciPy,
     the engine and the other modules of this package"""
+    until = ("breathing.py", "shape.py")  # NeuralStudio takes Breath from there until it has Life; they need SciPy, and leave the list then
     root = Path(__file__).resolve().parents[1]
     d = json.loads((root / "browser.json").read_text(encoding="utf-8"))
     for f in (*d.get("modules", {}).values(), *(f for v in d.get("files", {}).values() for f in v)):
@@ -102,7 +103,7 @@ def test_list_for_the_browser():
             (Path(folder) / name).mkdir()
             for f in p["files"]:
                 shutil.copy(root / p["at"] / f, Path(folder) / name)
-            names = [name if f == "__init__.py" else f"{name}.{Path(f).stem}" for f in p["files"]]
+            names = [name if f == "__init__.py" else f"{name}.{Path(f).stem}" for f in p["files"] if f not in until]
             code = f"""
 import importlib, sys
 sys.path.insert(0, {folder!r})
@@ -112,6 +113,9 @@ for n in {names!r}:
 """
             done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
             assert done.returncode == 0, done.stderr
+            old = f"import sys; sys.path.insert(0, {folder!r}); from neuralbody.breathing import Breath; import neuralbody; print(neuralbody.__file__, Breath(60))"
+            done = subprocess.run([sys.executable, "-c", old], capture_output=True, text=True)
+            assert done.returncode == 0 and done.stdout.startswith(folder), done.stderr
 
 
 if __name__ == "__main__":
