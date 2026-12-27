@@ -4,7 +4,9 @@
 //   const water = new Water(d, points, faces);                    // d: the file as `read` of tissue.js gives it
 //   water.step({ streams, still, rubs }, bones, dt);              // about ten times a second; -> has anything changed that can be seen
 //   water.pieces(...)                                             // the same a little at a time
-//   water.film; water.warm                                        // for every closed point: g/m2; degrees C it is warmer than skin likes to be
+//   water.film; water.warm; water.runs                            // for every closed point: g/m2; degrees C it is warmer than skin likes to be;
+//                                                                 // 0..1, how much water runs over it just now
+//   water.drips                                                   // [{ at: closed point, much: g a second }]: where it falls off, the most first
 //
 // All places in metres, in the axes of the bones, y up:
 //   streams   [{ from: [x, y, z], to: [x, y, z], radius: [begin, end], flow: litres a minute, warmth: degrees C }]
@@ -25,6 +27,10 @@ const RUBBED = 6; // times a second that a dry towel takes what is there
 const LIKES = 36; // degrees C that feel like nothing
 const FEELS = 6; // seconds until skin has the warmth of the water on it
 const KEEPS = 60; // and until it has lost it again
+const RUNNING = 100; // g a second over each metre of width that count as 1: about what a shower sends down a body
+const EVENS = 0.3; // seconds over which that is evened out
+const FALLS = [20, 0.05]; // places at most where water is said to fall off, and g a second, one drop, at least
+const FAINT = 0.005; // g a second: less than a drop in ten seconds is nothing
 const SEEN = 0.02; // a change of this part of SHOWS can be seen
 
 export class Water {
@@ -34,7 +40,9 @@ export class Water {
     this.home = new Float32Array(3 * n);
     d.one.forEach((o, i) => this.home.set(points.subarray(3 * i, 3 * i + 3), 3 * o));
     this.neighbours(faces);
-    for (const k of ['film', 'warm', 'touched', 'told']) this[k] = new Float32Array(n);
+    for (const k of ['film', 'warm', 'touched', 'told', 'passes', 'flows', 'runs', 'ran']) this[k] = new Float32Array(n);
+    this.drips = [];
+    this.fine = this.area.map((v) => 1 / (Math.sqrt(v) * RUNNING)); // `runs` of a point for each g a second that passes it
     this.x = new Float32Array(3 * n);
     this.high = new Float32Array(n); // how high every point is
     this.more = new Float32Array(n);
@@ -110,6 +118,7 @@ export class Water {
     for (let o = (this.turn ^= 1); o < this.n; o += 2) this.ways[o] = 0;
     this.time = (this.time ?? 0) + dt;
     for (const s of streams) this.hit(s, bones, dt);
+    this.passes.fill(0);
     for (let k = 0; k < HOPS; k++) {
       yield;
       this.run(k === 0);
@@ -180,12 +189,13 @@ export class Water {
   // what does not cling goes to those round it that lie lower, most to the lowest; where there are none, it drips
   // tells: whether it brings its warmth along, too; once in a step is enough
   run(tells = true) {
-    const { n, film, area, at, of, more, part, ways, warm, touched } = this;
+    const { n, film, area, at, of, more, part, ways, warm, touched, passes } = this;
     more.fill(0);
     for (let o = 0; o < n; o++) {
       const over = film[o] - STAYS;
       if (over <= 0) continue;
       film[o] = STAYS;
+      passes[o] += over;
       const way = ways[o] || (ways[o] = this.leads(o));
       const brings = LIKES + warm[o]; // its warmth
       if (way === DRIPS) {
@@ -195,13 +205,10 @@ export class Water {
         if (touched[to] !== touched[to]) touched[to] = brings;
         continue;
       }
-      for (let k = at[o], end = at[o + 1]; k < end; k++) {
-        const much = part[k];
-        if (much === 0) continue;
-        const to = of[k];
-        more[to] += over * much;
-        if (tells && touched[to] !== touched[to]) touched[to] = brings;
-      }
+      const end = at[o + 1];
+      // to those that lie higher goes nothing; to ask that of each would take longer than to add it
+      for (let k = at[o]; k < end; k++) more[of[k]] += over * part[k];
+      if (tells) for (let k = at[o]; k < end; k++) if (part[k] > 0 && touched[of[k]] !== touched[of[k]]) touched[of[k]] = brings;
     }
     for (let o = 0; o < n; o++) film[o] += more[o];
   }
@@ -247,11 +254,11 @@ export class Water {
   }
 
   settle(comes, dt) {
-    const { n, film, warm, touched, told } = this;
+    const { n, film, warm, touched, told, runs, ran } = this;
     const gone = DRIES * dt;
     const feel = 1 - Math.exp(-dt / FEELS);
     const keep = Math.exp(-dt / KEEPS);
-    let changed = false;
+    let changed = this.passed(dt);
     let any = false;
     for (let o = 0; o < n; o++) {
       const t = touched[o];
@@ -262,11 +269,36 @@ export class Water {
       const looks = Math.min(film[o] / SHOWS, 1) + 0.1 * warm[o];
       if (Math.abs(looks - told[o]) > SEEN) changed = true;
     }
-    if (!any) (film.fill(0), warm.fill(0));
+    if (!any) for (const v of [film, warm, this.flows, runs]) v.fill(0);
     this.wet = comes || any;
     if (!changed && this.wet) return false;
     for (let o = 0; o < n; o++) told[o] = Math.min(film[o] / SHOWS, 1) + 0.1 * warm[o];
+    ran.set(runs);
     return true;
+  }
+
+  // how much water ran over each point, and where it fell off -> has it changed so much that one sees it
+  passed(dt) {
+    const { n, area, passes, flows, runs, ran, ways, fine, high } = this;
+    const even = 1 - Math.exp(-dt / EVENS);
+    const falls = [];
+    let changed = false;
+    for (let o = 0; o < n; o++) {
+      if (passes[o] === 0 && flows[o] === 0) continue;
+      const flow = flows[o] + even * ((passes[o] * area[o]) / dt - flows[o]); // g a second
+      flows[o] = flow < FAINT ? 0 : flow;
+      runs[o] = Math.min(flows[o] * fine[o], 1);
+      if (Math.abs(runs[o] - ran[o]) > 2 * SEEN || (runs[o] === 0 && ran[o] > 0)) changed = true;
+      if (ways[o] === DRIPS && flow > FALLS[1]) falls.push({ at: o, much: flow });
+    }
+    let low = Infinity;
+    for (let o = 0; o < n; o++) if (high[o] < low) low = high[o];
+    // not from the soles somebody stands on
+    this.drips = falls
+      .filter(({ at }) => high[at] > low + 0.01)
+      .sort((a, b) => b.much - a.much)
+      .slice(0, FALLS[0]);
+    return changed;
   }
 }
 

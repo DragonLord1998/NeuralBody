@@ -77,7 +77,14 @@ water = {
 };
 ```
 
-What a stream hits first gets wet, not what is in its shade. Water runs down over the skin from point to point and drips where nothing lies lower; about 35 g/m² cling and dry within a third of an hour. Hot water makes the skin redder, cold water paler. It all comes back in `values`. With empty lists the water is turned off. This is the form in which [NeuralHome](https://github.com/DragonLord1998/NeuralHome) tells it.
+What a stream hits first gets wet, not what is in its shade. Water runs down over the skin from point to point and drips where nothing lies lower; about 35 g/m² cling and dry within a third of an hour. Hot water makes the skin redder, cold water paler. It all comes back in `values`, and with water two more:
+
+- `values.runs`, a number for every point like the others, 0 to 1: how much water runs over the skin there just now. 1 stands for 100 g a second or more for each metre of width. `wet` says that the skin is wet, `runs` that something moves on it; it is 0 a few seconds after the shower is turned off.
+- `values.drips`, `[{ at, much }]`: the numbers of the points where water falls off, such as fingertips and elbows, and how many g a second. At most 20 places, the most first. The soles somebody stands on are left out.
+
+What has not changed is not named. When the water is gone both come once more, all 0 and an empty list, and they come like that at the start too: so a page knows that nothing runs yet, and can let sweat stand in beads.
+
+Sweat stays a value of its own and does not run here. With empty lists the water is turned off. This is the form in which [NeuralHome](https://github.com/DragonLord1998/NeuralHome) tells it.
 
 **The breath** is one Python file with NumPy, for Pyodide or a server:
 
@@ -137,7 +144,7 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Python and browser version | the same to 0.01 mm; with the breath, from a prepared file, to 0.1 mm |
 | Muscles on a page against Python: standing, squats, jumps, arms up, walking, sitting, lying | the skin within 0.1 mm at the very same moment, the tension within 0.1 %, the flesh with tensed muscles under it within 0.7 mm |
 | Skin that turns over above flesh and muscles on a page | at most 15 of 42,605 faces on Alex, 0.02 % of the skin; none on Sam |
-| Water on a page, under a shower | a step every tenth of a second at most: 8 ms of the processor on Alex, 5 on Sam, spread over four moments, up to 3 ms in one of them; nothing while nobody is wet |
+| Water on a page, under a shower | a step every tenth of a second at most: 8 ms of the processor on Alex, 4 to 5 on Sam, spread over four moments, up to 3 ms in one of them; nothing while nobody is wet |
 | After a cut | the worker needs about 0.07 s until the flesh hangs still; the page shows the old skin meanwhile, and no picture is late |
 | A web page in Chromium on the laptop below, with `createFlesh` and nothing drawn, while other work ran beside it | 60 pictures a second, 1 ms each on the page, ready after 0.6 s; the worker is timed [below](#a-whole-moment-on-a-page) |
 

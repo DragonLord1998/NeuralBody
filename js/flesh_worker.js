@@ -84,7 +84,7 @@ function moment(m) {
   const values = looks(m, pose, dt);
   const ms = performance.now() - began;
   last = m.time;
-  const back = [offset, normals, ...Object.values(values || {})].map((v) => v.buffer);
+  const back = [offset, normals, ...Object.values(values || {})].map((v) => v.buffer).filter(Boolean); // `drips` is a plain list
   postMessage({ t: 'skin', run, time: m.time, offset, normals, values, ms, springs: !tissue.network, muscles: Boolean(skin.flexes) }, back);
   if (pace.took(ms)) share();
 }

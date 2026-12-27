@@ -73,7 +73,8 @@ export class Colour {
 
   // water: a Water in which something has changed, or null
   // values: { blood, sweat, wet, cold }, each a list with a number for every zone, or one number for all of them; what is missing stays.
-  // -> those of the four that are new, with a number for every point of the file, or null if nothing has changed
+  // -> those of the four that are new, with a number for every point of the file; the first time and with water also `runs`, for every
+  //    point, and `drips`, [{ at: number of a point, much: g a second }]; or null if nothing has changed
   step(values, dt, water = null) {
     const { d, last, touched } = this;
     const zones = d.about.zones.length;
@@ -90,12 +91,21 @@ export class Colour {
       last[k] = now;
       out[k] = this.spread(k, now);
     }
+    if (water) {
+      out.runs = this.each(water.runs);
+      out.drips = water.drips.map(({ at, much }) => ({ at: d.one.indexOf(at), much }));
+    } else if (!this.dry) {
+      // said once at the start, so that sweat looks the same before the first water and after it
+      out.runs = new Float32Array(d.one.length);
+      out.drips = [];
+    }
+    this.dry = true;
     this.pressed = pressed;
     return Object.keys(out).length ? out : null;
   }
 
   spread(name, from) {
-    const { zone_many, zone_by, zone_of, one } = this.d;
+    const { zone_many, zone_by, zone_of } = this.d;
     const { skin, patch } = this;
     for (let o = 0, q = 0; o < skin.length; o++) {
       let sum = 0;
@@ -117,6 +127,12 @@ export class Colour {
         const back = free ? 0.25 * ramp(long, 5, 40) * ramp(full, 0.6, 1) : 0; // long pressed skin is redder for a while
         skin[o] = Math.max((skin[o] + back) * full - (1 - full), -1);
       }
+    return this.each(skin);
+  }
+
+  // from the closed points to those of the file
+  each(skin) {
+    const { one } = this.d;
     const out = new Float32Array(one.length);
     for (let i = 0; i < out.length; i++) out[i] = skin[one[i]];
     return out;

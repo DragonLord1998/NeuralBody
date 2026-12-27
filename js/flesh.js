@@ -15,7 +15,10 @@
 // bones       bones x 12, rows of 3 x 4: from the file into the room, without the offset
 // air         litres in the lungs on top of a quiet breath out, 0 to about 3; not the cubic metres of `air` in breath.py
 // values      in a moment: { blood, sweat, wet, cold }, a number for each zone as `values` of neuralbody/blood.py has them, or one number for all.
-//             In a skin: those of the four that have changed since the last picture, with a number for every point, as NeuralShaders takes it; or null
+//             In a skin: those of the four that have changed since the last picture, with a number for every point, as NeuralShaders takes it; or null.
+//             With water there are two more. runs: 0..1 for every point, how much of it runs over the skin there, 1 from 100 g a second for each metre
+//             of width. drips: [{ at, much }], the numbers of the points where it falls off and how many g a second, the most first, at most 20. When
+//             it is over, both come once more, all 0 and []; so they do at the start, before any water
 // water       what is there now, whenever it changes: { streams: [{ from: [x, y, z], to: [x, y, z], radius: [begin, end], flow, warmth }], still:
 //             [{ outline: [[x, z], ...], floor, height, warmth }], rubs: [{ at: [x, y, z], reach, dry }] }. In the axes of the bones, metres, litres a
 //             minute, degrees C. A shower or a tap, a bath, a towel; see water.js. Empty lists when it is turned off: the skin stays wet and dries
@@ -152,14 +155,21 @@ class Flesh {
       this.#run++;
       this.#spare.push(...this.#skins);
       this.#skins = [];
-      this.#waiting = [];
       if (this.#shown) this.#begun = -Infinity; // it is there already and need not come a second time
     }
     this.#last = time;
     this.#litres(air);
     this.#waiting.push({ run: this.#run, time, bones: Float32Array.from(bones), air, values, water, effort, rests, helps });
-    if (this.#waiting.length > MOMENTS) this.#waiting.shift();
+    while (this.#waiting.length > MOMENTS || this.#waiting[0].run !== this.#run) this.#skip();
     this.#next();
+  }
+
+  // leave the oldest moment out, but not what it said about colour and water: a shower that is turned off would go on for ever
+  #skip() {
+    const { values, water } = this.#waiting.shift();
+    const next = this.#waiting[0];
+    if (values) next.values = { ...values, ...next.values };
+    next.water ??= water;
   }
 
   // Cubic metres instead of litres would look as if nobody breathed, and no one would find out why

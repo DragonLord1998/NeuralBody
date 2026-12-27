@@ -153,6 +153,10 @@ for (const who of ['alex', 'sam']) {
     'calm skin has no colour of its own',
     ['blood', 'sweat', 'wet', 'cold'].every((k) => calm[k].length === mesh.points.length / 3 && calm[k].every((v) => v === 0)),
   );
+  check(
+    'at the start it says that no water runs',
+    calm.runs.length === mesh.points.length / 3 && calm.runs.every((v) => v === 0) && calm.drips.length === 0,
+  );
   check('nothing is worked out again as long as nothing changes', colour.step({ blood: 0.001 }, 0.1) === null);
   const red = colour.step({ blood: only('cheeks') }, 0.1);
   const hands = colour.step({ blood: 0, wet: only('hand_l'), sweat: 0.5 }, 0.1);
@@ -227,9 +231,23 @@ for (const who of ['alex', 'sam']) {
   const longer = top - Math.min(...points.filter((o) => film[o] > 20).map((o) => x[3 * o + 1]));
   check('from there it runs down to the feet', longer > shorter + 0.8, `${longer.toFixed(1)} m below the top of the head`);
   check('dry places stay dry', part((px, y) => y > 1.45) === 0);
+  const { runs } = water;
+  const flows = [[-0.2, 1.24, 1.31, 1], [-1, 0.5, 0.8, 1]].map(([w, a, b, s]) => points.filter((o) => Math.abs(x[3 * o]) < Math.abs(w) && x[3 * o + 1] > a && x[3 * o + 1] < b && x[3 * o + 2] * s > 0.02).reduce((m, o) => Math.max(m, runs[o]), 0)); // prettier-ignore
+  check('it says where water runs', flows.every((v) => v > 0.2) && points.every((o) => runs[o] <= 1 && (film[o] > 0 || !runs[o])), flows.map((v) => v.toFixed(2)).join(', ')); // prettier-ignore
+  const { drips } = water;
+  const sorted = drips.every(({ much }, k) => much >= 0.05 && (!k || much <= drips[k - 1].much));
+  const lowest = Math.min(...points.map((o) => x[3 * o + 1]));
+  const falls = drips.reduce((sum, { much }) => sum + much, 0);
+  check(
+    'and where it falls off, the most first',
+    sorted && drips.length > 3 && drips.length <= 20 && drips.every(({ at }) => x[3 * at + 1] > lowest + 0.01),
+    `${falls.toFixed(0)} g a second at ${drips.length} places`,
+  );
   go({ streams: [] }, 3);
   const over = Math.max(...film);
   check('turned off, what does not cling runs off', over < 40 && part(chest) > 0.8, `${over.toFixed(0)} g/m2 at most`);
+  go({ streams: [] }, 5);
+  check('then nothing runs or drips, though the skin is wet', runs.every((v) => v === 0) && !water.drips.length && part(chest) > 0.8);
   go({ streams: [], rubs: [{ at: [0, 1.27, 0.1], reach: 0.2, dry: 1 }] }, 1);
   check('a towel takes it away', part(chest) === 0);
   let minutes = 0;
@@ -424,6 +442,34 @@ check('nor is one that is turned down to nothing', (await breathe(0.0001)) === 0
 check('cubic metres are noticed, once', (await breathe(0.0005, 0.0005)) === 1 && /cubic/.test(told[0]));
 check('litres are right, also when somebody breathes less later', (await breathe(0.5, 0.0005)) === 0);
 console.warn = warn;
+
+// Nine moments at once are too many: the oldest are left out, but not that the shower was turned on in one of them, or off in another
+let clock = 2;
+const says = async (water, done) => {
+  for (let k = 0; k < 9; k++) flesh.moment({ time: (clock += 1 / 30), bones: other(alex.stand), water: k === 3 ? water : null });
+  const began = clock;
+  let seen = {};
+  while (!done(seen) && clock - began < 30) {
+    flesh.moment({ time: (clock += 1 / 30), bones: other(alex.stand) });
+    await until(() => flesh.idle);
+    seen = { ...seen, ...flesh.at(clock).values };
+  }
+  return { ...seen, after: clock - began };
+};
+const above = { from: [0, 2.1, 0.1], to: [0, 0, 0], radius: [0.05, 0.14], flow: 9, warmth: 38 };
+const on = await says({ streams: [above], still: [], rubs: [] }, ({ runs, drips }) => runs?.some((v) => v > 0.2) && drips.length > 2);
+const points = alex.mesh.points.length / 3;
+check(
+  'a shower comes to the page with what runs and where it drips',
+  on.after < 10 && on.wet.some((v) => v > 0.9) && on.runs.length === points && on.drips.every(({ at }) => at < points),
+  `${on.after.toFixed(1)} s until water falls off at ${on.drips.length} places`,
+);
+const turnedOff = await says({ streams: [], still: [], rubs: [] }, ({ runs, drips }) => runs?.every((v) => v === 0) && !drips.length);
+check(
+  'turned off, it stops, also when the page falls behind',
+  turnedOff.after > 1 && turnedOff.after < 25 && turnedOff.wet.some((v) => v > 0.3),
+  `after ${turnedOff.after.toFixed(1)} s nothing runs any more, and the skin is wet`,
+);
 flesh.end();
 
 slow = 450; // moments, then it is quick
