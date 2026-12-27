@@ -260,6 +260,20 @@ for (let k = 0; k < 5; k++) want = soft.step(alex.stand, 1 / 30, 0);
 const hangs = most(flesh.at(4 / 30).offset, want.offset, soft.moving);
 check('and then hangs as soft as it was made', hangs < 0.0005, mm(hangs));
 check('a wrong number of bones is said', /numbers/.test(await refused(async () => flesh.moment({ time: 1, bones: alex.stand }))));
+check('more air than lungs hold is refused', /litres/.test(await refused(async () => flesh.moment({ time: 2, bones: other(alex.stand), air: 500 }))));
+const told = [];
+const { warn } = console;
+console.warn = (text) => told.push(text);
+const breathe = (from, litres) => {
+  for (let k = 0; k <= 24; k++) flesh.moment({ time: from + k / 2, bones: other(alex.stand), air: litres * (0.5 - 0.5 * Math.cos(k)) });
+  return told.length;
+};
+flesh.moment({ time: 0, bones: other(alex.stand) }); // begins anew
+check('no breath at all is no mistake', breathe(1, 0) === 0);
+check('cubic metres are noticed, once', breathe(20, 0.0005) === 1 && breathe(40, 0.0005) === 1 && /cubic/.test(told[0]));
+flesh.moment({ time: 0, bones: other(alex.stand) });
+check('litres are right', breathe(1, 0.5) === 1);
+console.warn = warn;
 flesh.end();
 console.log(wrong ? `${wrong} wrong` : 'all right');
 process.exit(wrong ? 1 : 0);

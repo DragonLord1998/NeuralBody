@@ -13,7 +13,7 @@
 // springs     true: without the network, for half the time; a slow device comes to that by itself
 // time        seconds; a moment that lies before the last one begins anew
 // bones       bones x 12, rows of 3 x 4: from the file into the room, without the offset
-// air         litres in the lungs on top of a quiet breath out
+// air         litres in the lungs on top of a quiet breath out, 0 to about 3; not the cubic metres of `air` in breath.py
 // values      in a moment: { blood, sweat, wet, cold }, a number for each zone as `values` of neuralbody/blood.py has them, or one number for all.
 //             In a skin: those of the four that have changed since the last picture, with a number for every point, as NeuralShaders takes it; or null
 // offset      metres, three for each point, to be added to the points of the file before the bones move them
@@ -22,6 +22,9 @@
 // Draw a little more than one moment behind the newest one, so that the skin is there in time.
 
 const SOFTLY = 1.2; // seconds in which it comes, as somebody is in the picture already
+const FULL = 10; // litres: more fits into no lungs
+const FAINT = 0.01; // litres: a breath that stays below was meant in cubic metres
+const BREATH = 10; // seconds, longer than the slowest breath takes
 const MOMENTS = 4; // that may wait for the worker; when it is too slow, the oldest one is left out
 
 /** -> Flesh, as soon as it is ready. Throws if there is no such file, or if it is for another character */
@@ -56,6 +59,7 @@ class Flesh {
   #last = -Infinity;
   #begun = null; // time of the world at which the first skin was there
   #shown = null;
+  #air = null; // what the breath was like so far: { from, least, most }, until that is known to be right
   #values = null; // how the skin looks, if that is newer than the last picture
   #home;
   #many;
@@ -122,17 +126,33 @@ class Flesh {
 
   moment({ time, bones, air = 0, values = null }) {
     if (bones.length !== this.#many) throw new Error(`${this.#many} numbers, 12 for each bone, not ${bones.length}`);
+    if (!(Math.abs(air) <= FULL)) throw new Error(`no lungs hold ${air} litres: air is what is in them on top of a quiet breath out, in litres`);
     if (time < this.#last) {
       this.#run++;
+      this.#air = null;
       this.#spare.push(...this.#skins);
       this.#skins = [];
       this.#waiting = [];
       if (this.#shown) this.#begun = -Infinity; // it is there already and need not come a second time
     }
     this.#last = time;
+    this.#litres(time, air);
     this.#waiting.push({ run: this.#run, time, bones: Float32Array.from(bones), air, values });
     if (this.#waiting.length > MOMENTS) this.#waiting.shift();
     this.#next();
+  }
+
+  // Cubic metres instead of litres would look as if nobody breathed, and no one would find out why
+  #litres(time, air) {
+    if (this.#air === 'right') return;
+    const a = (this.#air ??= { from: time, least: air, most: air });
+    a.least = Math.min(a.least, air);
+    a.most = Math.max(a.most, air);
+    if (a.most > FAINT) this.#air = 'right';
+    else if (time - a.from > BREATH && a.most > a.least) {
+      this.#air = 'right'; // said once
+      console.warn(`the deepest breath had ${a.most} litres. air is in litres, as Life.tell() and Breath.litres give it, not in cubic metres`);
+    }
   }
 
   /** the skin at this time: the same arrays each time, to be used at once; `values` only when they are new */

@@ -70,7 +70,7 @@ The file belongs to one character as it is. It holds a sum of the points, and `c
 from neuralbody.breath import Breath, Lungs
 breath = Breath(weight=63)
 breath.step(0.4, dt)                      # work: 0..1 of the most this body can do for minutes
-breath.litres                             # `air` for the page; breath.asleep, breath.much and breath.pace: see the class
+breath.litres                             # `air` for the page, IN LITRES (breath.air is in cubic metres); breath.asleep, breath.much and breath.pace: see the class
 
 lungs = Lungs(engine)                     # or: an engine of NeuralCharacterEngine breathes by it from now on
 ```
@@ -88,6 +88,8 @@ life.blood.pace = 6                       # sweat takes minutes in life; so it t
 ```
 
 `Blood(weight, height).step(work, dt)` does it without an engine. Its numbers are for 37 zones (`ZONES`). Give them to `flesh.moment` as `values`, and `flesh.at` gives them back for every point of the character, in the form [NeuralShaders](https://github.com/DragonLord1998/NeuralShaders) takes: `if (skin.values) character.values(skin.values)`. They are there only when something has changed, at most ten times a second. `flesh.press({ at, size, kpa })` is a finger on the skin: a small spot pales, and the blood is back in about a second.
+
+**`air` on the page is in litres**, 0 to about 3. `Life.tell()` gives litres; `Lungs.air` and `Breath.air` are cubic metres, use `.litres` instead. `createFlesh` refuses more than 10 litres, and warns in the console when ten seconds of breath stay below a hundredth of a litre.
 
 Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it lies in this folder, a minute after every change. `browser.json` names what a page loads from there. [NeuralStudio](https://github.com/DragonLord1998/NeuralStudio) takes its parts that way.
 
