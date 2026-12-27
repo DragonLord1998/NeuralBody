@@ -288,8 +288,14 @@ class Smooth:
         return spread(c, dict(zip(self.bones, matrices(q / np.linalg.norm(q, axis=-1, keepdims=True))))), self.h(t) * c.tall
 
 
-def pose(c, motion, t):
+def pose(c, motion, t, mirror=False):
+    """mirror: the right side does what the left side does in the movement, and the other way round"""
     R, h = motion.on(c, t)
+    if mirror:
+        x, other = np.array([-1.0, 1, 1]), np.arange(len(R))
+        for k, j in c.roles.items():
+            other[j] = c.roles.get(k[:-2] + {"_l": "_r", "_r": "_l"}.get(k[-2:], k[-2:]), j)
+        R, h = (x[:, None] * R * x)[other], h * x
     return R, c.places(R, h)
 
 
@@ -340,22 +346,26 @@ def scene(name):
     who, move, settings, seconds = CLIPS[name]
     c = body(who)
     layer = Layer(c, half=True, shallow=name in TABLE)  # some with a chest as firm as the table says, so that both kinds are learned
-    dice = np.random.default_rng(sum(map(ord, name)))
-    firmer = np.ones(len(layer.points))
-    for k in USUAL:  # some parts firmer (tensed), some softer than usual
-        firmer *= np.exp(dice.uniform(-0.5, 0.7) * layer.region[k])
-    if name in ("test_jacks", "jumps", "alex_test_jacks", "alex_test_run", "alex_jumps", "alex_run"):
-        firmer[:] = 1
     settings = dict(settings)
     still = settings.pop("still", None)
-    return c, layer, Smooth(movements.ALL[move](c, seconds, **settings), still), firmer
+    return c, layer, Smooth(movements.ALL[move](c, seconds, **settings), still), firmness(name, layer)
 
 
-def sample(folder, path):
-    """a few places of the jumping jacks, for tests/test_tissue.py. Kept as places on the skin and ways in the axes of the file, because the numbers
+def firmness(name, layer):
+    """some parts firmer (tensed), some softer than usual"""
+    dice = np.random.default_rng(sum(map(ord, name)))
+    firmer = np.ones(len(layer.points))
+    if name not in ("test_jacks", "jumps", "alex_test_jacks", "alex_test_run", "alex_jumps", "alex_run"):
+        for k in USUAL:
+            firmer *= np.exp(dice.uniform(-0.5, 0.7) * layer.region[k])
+    return firmer
+
+
+def sample(folder, path, names=("test_jacks", "test_run", "alex_test_jacks", "alex_test_run")):
+    """a few places of the clips that are only for tests, for tests/test_tissue.py. Kept as places on the skin and ways in the axes of the file, because the numbers
     of the layer's points change with the smallest change of the character"""
     out = {}
-    for name in ("test_jacks", "alex_test_jacks"):
+    for name in names:
         layer, clip = scene(name)[1], np.load(Path(folder) / f"{name}.npz")
         assert clip["moved"].shape[1] == len(layer.points), f"{name} was made with another version of the character: simulate it again"
         lay = layer.spread()

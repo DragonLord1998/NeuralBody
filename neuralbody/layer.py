@@ -99,11 +99,21 @@ class Layer:
         near = cKDTree(x[keep]).query_ball_point(x[keep], apart, return_sorted=False)
         free, take = np.ones(len(keep), bool), []
         n = mix(s.normal)[keep]
-        for i in range(len(keep)):
-            if free[i]:
-                take.append(i)
-                j = np.asarray(near[i])
-                free[j[n[j] @ n[i] > 0]] = False  # skin that looks the other way is another limb
+
+        def strew(order):
+            for i in order:
+                if free[i]:
+                    take.append(i)
+                    j = np.asarray(near[i])
+                    free[j[n[j] @ n[i] > 0]] = False  # skin that looks the other way is another limb
+
+        if half:
+            strew(range(len(keep)))
+        else:  # the right side gets the mirrored points of the left one, as far as the body is the same there, so that both sides swing alike
+            left, right = np.flatnonzero(x[keep, 0] >= 0), np.flatnonzero(x[keep, 0] < 0)
+            strew(left)
+            strew(right[cKDTree(x[keep[right]]).query(x[keep[take]] * [-1, 1, 1])[1]])
+            strew(right)  # what is still empty
         keep = keep[take]
         k, q = k[keep], q[keep]
         mix = lambda v: np.einsum("nk,nk...->n...", q, v[f[k]])

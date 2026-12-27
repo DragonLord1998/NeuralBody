@@ -27,7 +27,7 @@ class Body:
     use, softer    which regions are soft tissue and how much softer than usual, as {"belly": 1.5}
     parts          leave some out to save time, or because you only need one: ("muscles", "breathing", "circulation", "tissue")
     apart          metres between the points of the soft tissue; 0.020 makes that part about four times quicker
-    network        True: the soft tissue is corrected by the network; False: every point swings for itself, which is quicker
+    network        False: the soft tissue goes without its network, every point swings for itself; quicker, but farther from the simulation
     work           0..1: what the body is doing now against the most it can keep up for minutes
     room           dict(air=22, wind=0.15, humid=0.5): degrees C, m/s, 0..1; change it whenever you like
     """

@@ -1,4 +1,4 @@
-"""The network of the soft tissue: quiet when nothing moves, sagging when softer, never running away, the same in Python and in the browser."""
+"""The soft tissue: quiet when nothing moves, sagging when softer, never running away, the same in Python and in the browser."""
 
 import json
 import shutil
@@ -65,7 +65,7 @@ def test_moves_and_settles():
         print(
             f"{who(c)}, jumping: up to {1000 * big:.1f} mm, volume of the body within {100 * np.abs(grown).max():.2f} %; 3 s later it moves {1e6 * rest:.1f} um a step"
         )
-        assert 0.004 < big < 0.12 and np.abs(grown).max() < 0.025 and rest < 5e-5
+        assert 0.004 < big < 0.12 and np.abs(grown).max() < 0.015 and rest < 5e-5
 
 
 def test_never_runs_away():
@@ -90,37 +90,40 @@ def test_any_region():
 
 
 def test_unseen_movement():
-    """jumping jacks, which no training clip shows, against the slow simulation. That one knows only the left half of a body; here both sides of the
-    whole body are held against it, the right one as in a mirror, and with points strewn in two ways (0: as everybody gets them). unseen.npz keeps
-    the reference for places on the skin, not for numbered points: the numbers change with the smallest change of the character"""
+    """jumping jacks, which no training clip shows, and running, quicker than in any of them, against the slow simulation. That one knows only the
+    left half of a body. Here the whole body moves, once as in the simulation to look at the left side, once as in a mirror to look at the right one, with points strewn in two
+    ways (0: as everybody gets them). unseen.npz keeps the reference for places on the skin, not for numbered points: the numbers change with the
+    smallest change of the character"""
     sys.path.insert(0, str(HERE / "train"))
-    from simulate import TABLE, pose, scene
+    from simulate import TABLE, firmness, pose, scene
 
-    nets = ((0.0105, 0), (0.0105, 5), (0.020, 0))
     kept = np.load(Path(__file__).with_name("unseen.npz"))
-    for name, clip in (("Sam", "test_jacks"), ("Alex", "alex_test_jacks")):
+    usual, other, coarse = (0.0105, 0), (0.0105, 5), (0.020, 0)
+    for name, clip, nets in (
+        ("Sam, jumping jacks", "test_jacks", (usual, other, coarse)),
+        ("heavy, running", "test_run", (usual,)),
+        ("Alex, jumping jacks", "alex_test_jacks", (usual, other, coarse)),
+        ("Alex, running", "alex_test_run", (usual,)),
+    ):
         c, _, motion, _ = scene(clip)
         places, true = kept[f"{clip}_places"], kept[f"{clip}_moved"].astype(float)
-        M = [c.matrices(*pose(c, motion, (k + 1) / 60)) for k in range(2 * len(true))]
-        off = {}
-        for net in nets:
-            layer = Layer(c, shallow=clip in TABLE, apart=net[0], seed=net[1])
+        print(f"{name}: soft skin moves by {np.sqrt((true[15:] ** 2).sum(2).mean()):.1f} mm; error on the left and on the right")
+        sides = [([c.matrices(*pose(c, motion, (k + 1) / 60, m)) for k in range(2 * len(true))], np.array([1 - 2 * m, 1, 1])) for m in (0, 1)]
+        for apart, seed in nets:
+            layer = Layer(c, shallow=clip in TABLE, apart=apart, seed=seed)
+            off = {}
             for network in (False, True):
-                t = Tissue(None, layer=layer, network=network)
-                moved = 1000 * np.array([t.step(m, 1 / 60) for m in M])[::2]
-                for side, mirror in (("left", (1, 1, 1)), ("right", (-1, 1, 1))):
+                for moves, mirror in sides:
+                    t = Tissue(None, layer=layer, firmer=firmness(clip, layer), network=network)
+                    moved = 1000 * np.array([t.step(m, 1 / 60) for m in moves])[::2]
                     far, i = cKDTree(layer.shape.file_points).query(places * mirror)
                     there = far < 0.004  # the character may have changed a little since, and nobody is quite the same on both sides
-                    assert there.mean() > 0.6, f"{name} has another shape than in unseen.npz: simulate the two clips again, then train.py --sample"
+                    assert there.mean() > 0.6, f"{name}: another shape than in unseen.npz, simulate the test clips again, then train.py --sample"
                     want = (true[:, there] * mirror)[15:]
-                    off[net, network, side] = 100 * np.sqrt(((moved[15:, i[there]] - want) ** 2).sum(2).mean() / (want**2).sum(2).mean())
-        size = np.sqrt((true[15:] ** 2).sum(2).mean())
-        print(f"{name}: soft skin moves by {size:.1f} mm; error on the left and on the right")
-        for net in nets:
-            s, w = ([off[net, n, side] for side in ("left", "right")] for n in (False, True))
-            print(
-                f"    points {1000 * net[0]:.1f} mm apart, strewn {net[1]}: springs {s[0]:.0f} and {s[1]:.0f} %, network {w[0]:.0f} and {w[1]:.0f} %"
-            )
+                    wrong = ((moved[15:, i[there]] - want) ** 2).sum(2).mean() / (want**2).sum(2).mean()
+                    off.setdefault(network, []).append(100 * np.sqrt(wrong))
+            s, w = off[False], off[True]
+            print(f"    points {1000 * apart:.1f} mm apart, strewn {seed}: springs {s[0]:.0f} and {s[1]:.0f} %, network {w[0]:.0f} and {w[1]:.0f} %")
             assert max(s) < 55 and abs(s[0] - s[1]) < 8
             assert not NETWORK or max(w) < min(s)  # it is only used if it is better on both sides
 

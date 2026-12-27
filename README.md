@@ -28,8 +28,7 @@ body.room["air"] = 8                     # degrees C
 - [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler), the floor carries the feet. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker; fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel.
 - [x] **Breathing.** Twelve pairs of ribs on their own axes (pump handle above, bucket handle below), a diaphragm, a belly, two closed lungs. Work leaves an oxygen debt that is paid back while the breath calms down; neck and belly muscles help when it is hard.
 - [x] **Circulation.** Heartbeat, two temperatures, blood in the skin of each region, pressed skin, cold, sweat that dries and runs down, water from outside.
-- [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away; how fast it swings and how soon it calms down was learned from a slow, exact simulation. Tensed muscles make the tissue above them firmer. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it.
-- [ ] **A small network that corrects these springs** (24 numbers a point, numpy or browser). It is there (`network=True`), and on most bodies and sides it is much nearer to the simulation, but not yet on both sides of every body. So it is switched off until it is. See "Measured".
+- [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles make the tissue above them firmer. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it.
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
 
 Each part works alone:
@@ -65,32 +64,38 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | After fifteen minutes at 80 % | 48 breaths a minute of 2.1 litres, calm again after about 15 minutes |
 | Fifteen minutes at 80 % | 168 beats, core 37.9 °C, 0.35 litres of sweat an hour |
 | Pressed skin is back after | 1.2 s, 2.4 s in the cold (measured on people: 1.0 to 1.2 s, 2.9 s) |
-| Soft tissue, jumping | up to 78 mm on Alex, 20 mm on the heavier Sam; 3 s after landing it is still |
-| Standing still | the chest hangs 13 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 3 to 4 mm |
+| Soft tissue, jumping | up to 94 mm on Alex, 30 mm on the heavier Sam; 3 s after landing it moves by less than 0.01 mm a step |
+| Volume of the whole body while soft parts swing (jumping) | within 1.0 % on Alex, 0.5 % on the heavier Sam |
+| Standing still | the chest hangs 17 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
 | Python and browser version | the same to 0.001 mm |
 
-**Soft tissue against the slow simulation.** Jumping jacks, a movement that is in no training clip. The error is the mean distance to the simulation as part of the mean movement (soft skin moves by 2.8 mm on Sam and 17.7 mm on Alex, root mean square). The simulation knows only the left half of a body; the right side of the whole body is held against its mirror image. "Strewn 0" are the points everybody gets, "strewn 5" is another random net of points. The left half of "strewn 0" is the net the network was trained on, the others are new to it.
+**Soft tissue against the slow simulation.** Two movements the network did not learn from: jumping jacks, which are in no training clip, and running, quicker than in any of them. The error is the distance to the simulation as part of the movement of the soft skin (both root mean square; the skin moves by 3 to 4 mm on Sam and 18 to 20 mm on Alex). The simulation knows only the left half of a body. For the right side the whole body does the movement as in a mirror. The first number is the left side, the second the right one.
 
-| Left and right side | Sam, springs | Sam, network | Alex, springs | Alex, network |
-| --- | --- | --- | --- | --- |
-| Points 11 mm apart, strewn 0 | 46 and 46 % | 32 and 31 % | 43 and 44 % | 33 and **50** % |
-| Points 11 mm apart, strewn 5 | 45 and 45 % | 30 and 31 % | 44 and 44 % | 29 and 33 % |
-| Points 20 mm apart, strewn 0 | 49 and 50 % | 37 and 38 % | 45 and 45 % | 33 and 27 % |
-
-The springs work the same on both sides of both bodies; the network does not, and depends on how the points happen to lie. That is why the springs are what you get.
-
-**Time for one picture at 30 pictures a second** (two steps), in ms of one core of an Intel i3-8130U, a laptop processor of 2018. The laptop was busy with other work all the time; on a free one it was not measured, it should be less.
-
-| | Springs | Network |
+| | Springs alone | With the network |
 | --- | --- | --- |
-| Soft tissue in the browser, points 11 mm apart | 18 | 41 |
-| Soft tissue in the browser, points 20 mm apart | 10 | 20 |
-| Soft tissue in Python, 11 mm | 8 | 25 |
-| Soft tissue in Python, 20 mm | 3 | 9 |
-| The whole `Body` in Python, 11 mm | 17 | 26 |
-| The whole `Body` in Python, 20 mm | 11 | 15 |
+| Sam, jumping jacks | 45 and 46 % | 30 and 30 % |
+| Heavier Sam, running | 40 and 41 % | 26 and 28 % |
+| Alex, jumping jacks | 43 and 44 % | 24 and 27 % |
+| Alex, running | 48 and 48 % | 25 and 26 % |
+| Sam, jumping jacks, points 20 mm apart | 48 and 47 % | 37 and 33 % |
+| Alex, jumping jacks, points 20 mm apart | 45 and 45 % | 28 and 35 % |
 
-For a page that has more to do than this, take the points farther apart: `Tissue(character, apart=0.020).save("alex.tissue")`, or `Body(character, apart=0.020)`. Building a `Body` takes about 5 s.
+The points are strewn at random. With seven nets of points (four 11 mm, three 20 mm apart) in all four cases, the network was between 23 and 37 % off and the springs between 38 and 49 %; the network was better on both sides every time.
+
+**Time for one picture at 30 pictures a second** (two steps), in ms of one core of an Intel i3-8130U, a laptop processor of 2018. Quiet: little else was running. Busy: training and other work ran beside it.
+
+| | Springs alone, quiet | With the network, quiet | With the network, busy |
+| --- | --- | --- | --- |
+| Soft tissue in the browser, points 11 mm apart | 6 | 13 | 41 |
+| Soft tissue in the browser, points 20 mm apart | 3 | 5 | 20 |
+| Soft tissue in Python, 11 mm | 5 | 11 | 25 |
+| Soft tissue in Python, 20 mm | 1 | 3 | 9 |
+| The whole `Body` in Python, 11 mm | | 15 | 26 |
+| The whole `Body` in Python, 20 mm | | 10 | 15 |
+
+The browser version was timed in Node.js, without drawing anything.
+
+For a page that has more to do than this, take the points farther apart: `Tissue(character, apart=0.020).save("alex.tissue")`, or `Body(character, apart=0.020)`. `network=False` leaves the network out. Building a `Body` takes about 5 s.
 
 ## Training
 
@@ -105,13 +110,12 @@ cp clips/tissue.npz clips/springs.npz neuralbody/
 python tests/test_tissue.py                                # is it better than the springs on both sides?
 ```
 
-The springs in this repo come from 48 minutes of training, the network from the state after 31 minutes, on one or two cores of the laptop above. They learned from 20 clips, 12 of Sam and the heavier Sam and 8 of Alex; four more were kept for testing. All movements are made by rules.
+The network in this repo comes from 84 minutes of training, the springs alone from the state after 48 minutes, on one or two cores of the laptop above. They learned from 20 clips, 12 of Sam and the heavier Sam and 8 of Alex; four more were kept for testing. All movements are made by rules.
 
 ## Not there yet
 
-- The network is not better than plain springs everywhere (see above): on Alex's right side it was worse, 50 against 44 %.
-- The volume of the body is not kept exactly while soft parts swing: up to 1.6 % off in the jumping test on Alex, 0.8 % on the heavier Sam (the simulation itself: up to 0.4 %, in jumping jacks and running on Alex). The limit in the test was widened from 1 to 2.5 % for this.
-- With the network, some points of Alex's chest still moved by 0.06 mm a step 3 s after landing (0.001 mm with the springs). It dies away, but later than it should.
+- The network is still a quarter to a third of the movement away from the simulation. It is a little lopsided: the two sides of Alex differ by up to 8 points of a hundred, depending on how the points happen to lie.
+- The volume of the body is not kept exactly while soft parts swing: up to 1.0 % off in the jumping test on Alex (the simulation itself: up to 0.4 %, in jumping jacks and running). The test allows 1.5 %.
 - Soft parts do not touch each other or a chair: the simulation knows no contact. Deep folds of the belly are only roughly right.
 - Only the feet carry weight. Somebody who sits, lies or leans needs torques from an engine (`body.step(..., torque=...)`).
 - Hard landings ask for more than the knee muscles have; they are then all tensed, and the rest is missing.

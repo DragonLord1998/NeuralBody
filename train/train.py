@@ -168,7 +168,7 @@ def main():
     a.add_argument("--rate", type=float, default=3e-3)
     a.add_argument("--whole", type=float, default=50, help="minutes of the whole training: the learning rate falls to a tenth until then")
     a.add_argument("--test", action="store_true")
-    a.add_argument("--sample", help="writes a few places of the jumping jacks into this file, for tests/test_tissue.py")
+    a.add_argument("--sample", help="writes a few places of the test clips into this file, for tests/test_tissue.py")
     a = a.parse_args()
     begun, folder = time.time(), Path(a.folder)
     state = Path(a.state or folder / "training.pt")

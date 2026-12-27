@@ -1,13 +1,14 @@
-"""Soft tissue in time: a small network that learned from the slow simulation how flesh follows the bones. Needs numpy only (scipy for the start).
+"""Soft tissue in time: how flesh follows the bones, learned from the slow simulation. Needs numpy only (scipy for the start).
 
-Every point of the soft layer is first a spring with its own swing and loss, solved exactly, so nothing can blow up. On top of that a network
-looks at the last three moments of a point and of its neighbours, near ones and, over a coarser net, far ones, and corrects the spring. It sees
-everything in axes of the skin and in units of what the place gives way under its own weight; that is why it works on bodies it never saw.
+Every point of the soft layer is a spring with its own swing and loss, solved exactly, so nothing can blow up. On top of that a small network
+can look at the last three moments of a point and of its neighbours, near ones and, over a coarser net, far ones, and correct the spring. It sees
+everything in axes of the skin and in units of what the place gives way under its own weight, so that one network serves bodies of any build.
+How near springs and network come to the simulation, and which of them is used, stands in the README.
 
     t = Tissue(character)                 or use=("belly", "thighs"), softer={"chest": 1.3}
     offset = t.step(matrices, dt)         metres for every point of the closed skin, in the axes of the file
 
-The network always goes 60 steps a second, whatever the pictures do. How it is trained: train/train.py"""
+It always goes 60 steps a second, whatever the pictures do. How it is trained: train/train.py"""
 
 import json
 from pathlib import Path
@@ -24,7 +25,7 @@ STATIC = 9  # numbers that say what a place is like
 SEEN = 21  # numbers that say how it moves
 WEIGHTS = Path(__file__).with_name("tissue.npz")  # the network
 SPRINGS = Path(__file__).with_name("springs.npz")  # the best springs without a network
-NETWORK = False  # what is used if nobody asks for anything else; the reason stands in the README
+NETWORK = True  # what is used if nobody asks for anything else
 MANY = 8  # steps for one picture at most
 
 
@@ -130,7 +131,7 @@ class Tissue:
     tense(times)          how many times firmer than at rest each point is just now (tensed muscles)
     clear()               forget the past, after a cut
     apart                 metres between the points: 0.020 instead of 0.0105 needs about a quarter of the time and is a little less exact
-    network               False: every point is a spring of its own, as good as springs can be, and quicker. True: the network corrects them
+    network               False: every point is only a spring of its own, as good as springs can be, and quicker; True: the network corrects them
     """
 
     def __init__(self, character, use=USUAL, softer=None, weights=None, network=NETWORK, layer=None, firmer=1.0, apart=APART):
