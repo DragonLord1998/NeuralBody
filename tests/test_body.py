@@ -1,5 +1,6 @@
 """All parts together, as NeuralStudio uses them: shapes, sizes, effort that shows, water, a cut, the engine, and the time it takes."""
 
+import functools
 import time
 
 import numpy as np
@@ -8,6 +9,12 @@ import nce
 from neuralbody import movements
 from neuralbody.body import Body
 from people import alex, frames, run
+
+
+@functools.lru_cache
+def whole():
+    """all parts of Alex; building them takes a few seconds, so the tests share them"""
+    return Body(alex())
 
 
 def go(body, motion, fps=30, effort=None, meanwhile=None):
@@ -19,7 +26,7 @@ def go(body, motion, fps=30, effort=None, meanwhile=None):
 
 def test_offset_and_values():
     c = alex()
-    b, n, big = Body(c), len(c.file_points), []
+    b, n, big = whole(), len(c.file_points), []
     go(b, movements.squats(c, 4.0), meanwhile=lambda b: big.append(np.linalg.norm(b.offset, axis=1).max()))
     assert b.offset.shape == (n, 3) and np.isfinite(b.offset).all()
     print(f"squats: the skin moves by up to {1000 * max(big):.1f} mm; the body works at {b.work:.2f} of its most; {b.report()}")
@@ -48,7 +55,8 @@ def test_effort_shows():
 
 def test_with_the_engine():
     c = alex()
-    e, b = nce.Engine(c), Body(c)
+    e, b = nce.Engine(c), whole()
+    b.clear()
     e.play(movements.squats(c, 3.0))
     for k in range(60):
         e.step(1 / 30)
@@ -63,7 +71,8 @@ def test_with_the_engine():
 
 def test_quick_enough():
     c = alex()
-    b, f = Body(c), list(frames(c, movements.walk(c, 3.0), 30))
+    b, f = whole(), list(frames(c, movements.walk(c, 3.0), 30))
+    b.clear()
     for turns, places in f[:20]:
         b.step(turns, places, None, 1 / 30)
     t = time.process_time()

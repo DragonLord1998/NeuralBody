@@ -3,8 +3,8 @@
 The network goes on its own for a number of steps and is judged by how far it is from the simulation afterwards; the number grows from 4 to 48.
 Half of the time left and right are exchanged. The state is saved every minute, and the next call goes on from there.
 
-    python train/train.py alex.glb clips/ --minutes 14      repeat it as often as you like; more time, better network
-    python train/train.py alex.glb clips/ --test            only the numbers, on movements and on a body it was not trained with
+    python train/train.py clips/ --minutes 14      repeat it as often as you like; more time, better network
+    python train/train.py clips/ --test            only the numbers, on movements and on a body it was not trained with
 """
 
 import argparse
@@ -16,7 +16,6 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import nce  # noqa: E402
 import simulate  # noqa: E402
 from neuralbody.tissue import MOST, SEEN, STATIC, STEP, Anchors, Net, Tissue, _tune, springs  # noqa: E402
 
@@ -27,11 +26,11 @@ LONGEST = 48
 class Clip:
     """one movement of the simulation, turned into what the network sees; kept in a file, so that the next start is quick"""
 
-    def __init__(self, name, folder, alex):
+    def __init__(self, name, folder):
         self.name, keep = name, folder / "seen" / f"{name}.npz"
         self.layer = None
         d = np.load(folder / f"{name}.npz")
-        c, self.layer, _, firmer = simulate.scene(alex, name)
+        c, self.layer, _, firmer = simulate.scene(name)
         self.bones, self.firmer, moved = d["bones"].astype(float), firmer, d["moved"]
         self.net = Net(self.layer)
         self.static, self.own = map(torch.from_numpy, self.net.static(firmer / self.layer.softer))
@@ -134,7 +133,6 @@ def show(title, r):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    a.add_argument("character")
     a.add_argument("folder")
     a.add_argument("--minutes", type=float, default=14)
     a.add_argument("--state", default=None, help="where the state of the training is kept (default: in the folder of the clips)")
@@ -145,9 +143,8 @@ def main():
     a = a.parse_args()
     begun, folder = time.time(), Path(a.folder)
     state = Path(a.state or folder / "training.pt")
-    alex = nce.load(a.character)
     there = [n for n in simulate.CLIPS if (folder / f"{n}.npz").exists()]
-    tests = [Clip(n, folder, alex) for n in there if n.startswith("test_")]
+    tests = [Clip(n, folder) for n in there if "test_" in n]
     torch.manual_seed(0)
     model, dice = Model(), np.random.default_rng(int(time.time()))
     plain = Model()  # springs alone, taught in the same way: what the network has to beat
@@ -173,7 +170,7 @@ def main():
         np.savez(folder / "springs.npz", **w)
 
     if not a.test:
-        clips = [Clip(n, folder, alex) for n in there if not n.startswith("test_")]
+        clips = [Clip(n, folder) for n in there if "test_" not in n]
         print(f"{len(clips)} clips to learn from, ready after {time.time() - begun:.0f} s", flush=True)
         start, saved, total, count = time.time(), time.time(), 0.0, 0
         used0 = used

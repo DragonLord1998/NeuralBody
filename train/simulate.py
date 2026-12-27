@@ -4,10 +4,11 @@ Every node of three layers (skin, below the fat, in the middle of the muscle) mo
 material is nearly incompressible (neo-Hookean), the skin above is a thin net that gets stiffer the more it is stretched. One step is
 1/120 second, second order in time (BDF2), and is repeated until the forces fit. What the skin does is written down 60 times a second.
 
-    python train/simulate.py alex.glb clips/       makes the training clips, one file each; those that exist are kept
+    python train/simulate.py clips/       makes the training clips, one file each; those that exist are kept
 """
 
 import argparse
+import functools
 import sys
 import time
 from pathlib import Path
@@ -19,7 +20,7 @@ from scipy.sparse.linalg import splu
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import nce  # noqa: E402
 from nce.motion import matrices, spread  # noqa: E402
-from neuralbody import movements  # noqa: E402
+from neuralbody import example, movements  # noqa: E402
 from neuralbody.layer import FAT_FIRM, USUAL, Layer, square, unit  # noqa: E402
 from neuralbody.variant import vary  # noqa: E402
 
@@ -289,29 +290,59 @@ def pose(c, motion, t):
 
 
 # ---- the clips ----
-BODIES = dict(alex=(1.0, 1.0), heavy=(1.09, 1.25), small=(0.94, 1.08))  # height and girth against the example character
+BODIES = dict(sam=(1.0, 1.0), heavy=(1.09, 1.25), small=(0.94, 1.08))  # height and girth against Sam; and Alex, a body of another build
 # name: body, movement, its settings, seconds; the tests are never seen in training
 CLIPS = dict(
-    jumps=("alex", "jumps", {}, 3.5), mixed_0=("heavy", "shaken", dict(seed=0), 4.0), run=("alex", "run", {}, 3.5), squats=("heavy", "squats", dict(pace=0.7), 3.0),
-    mixed_1=("alex", "shaken", dict(seed=1, strong=1.3), 4.0), jumps_heavy=("heavy", "jumps", dict(pace=1.9, height=0.06), 3.5),
-    twists=("alex", "twists", dict(pace=0.9), 3.0), walk=("heavy", "walk", {}, 3.5), mixed_2=("alex", "shaken", dict(seed=2, strong=1.6), 4.0),
-    curls=("alex", "curls", dict(pace=0.8), 2.5), mixed_3=("heavy", "shaken", dict(seed=3), 4.0), bends=("heavy", "bends", dict(pace=0.6), 3.0),
-    test_jacks=("alex", "jacks", {}, 3.5), test_run=("heavy", "run", dict(pace=1.15), 3.5), test_mixed=("small", "shaken", dict(seed=100, strong=1.3), 4.0),
-    stop_0=("alex", "shaken", dict(seed=5, strong=1.5, still=(1.0, 2.3)), 3.2),
-    stop_1=("heavy", "jumps", dict(pace=1.7, still=(1.35, 2.7)), 3.0),
+    jumps=("sam", "jumps", {}, 3.5), mixed_0=("heavy", "shaken", dict(seed=0), 4.0), run=("sam", "run", {}, 3.5), squats=("heavy", "squats", dict(pace=0.7), 3.0),
+    mixed_1=("sam", "shaken", dict(seed=1, strong=1.3), 4.0), jumps_heavy=("heavy", "jumps", dict(pace=1.9, height=0.06), 3.5),
+    twists=("sam", "twists", dict(pace=0.9), 3.0), walk=("heavy", "walk", {}, 3.5), mixed_2=("sam", "shaken", dict(seed=2, strong=1.6), 4.0),
+    curls=("sam", "curls", dict(pace=0.8), 2.5), mixed_3=("heavy", "shaken", dict(seed=3), 4.0), bends=("heavy", "bends", dict(pace=0.6), 3.0),
+    test_jacks=("sam", "jacks", {}, 3.5), test_run=("heavy", "run", dict(pace=1.15), 3.5),
+    alex_test_jacks=("alex", "jacks", {}, 3.5), alex_test_run=("alex", "run", dict(pace=1.15), 3.5),
+    alex_jumps=("alex", "jumps", {}, 3.5), alex_mixed_0=("alex", "shaken", dict(seed=10), 4.0), alex_run=("alex", "run", dict(pace=0.95), 3.5),
+    alex_stop=("alex", "jumps", dict(pace=1.7, still=(1.35, 2.7)), 3.0), alex_mixed_1=("alex", "shaken", dict(seed=11, strong=1.4), 4.0),
+    alex_walk=("alex", "walk", {}, 3.5), alex_twists=("alex", "twists", dict(pace=0.8), 3.0), alex_squats=("alex", "squats", dict(pace=0.8), 3.0),
+    alex_mixed_2=("alex", "shaken", dict(seed=12, strong=1.2, still=(1.5, 2.6)), 3.6),
+    test_mixed=("small", "shaken", dict(seed=100, strong=1.3), 4.0), stop_1=("heavy", "jumps", dict(pace=1.7, still=(1.35, 2.7)), 3.0),
 )  # fmt: skip
+TABLE = (
+    "jumps",
+    "mixed_0",
+    "run",
+    "squats",
+    "mixed_1",
+    "jumps_heavy",
+    "twists",
+    "walk",
+    "mixed_2",
+    "curls",
+    "mixed_3",
+    "bends",
+    "test_jacks",
+    "test_run",
+)
 
 
-def scene(alex, name):
+@functools.lru_cache
+def body(name):
+    if name == "alex":
+        return nce.load(example.alex())
+    sam = nce.load(example.sam())
+    return sam if name == "sam" else vary(sam, *BODIES[name])
+
+
+def scene(name):
     """the character, its layer, its movement and how firm it is, always the same for one name"""
-    body, move, settings, seconds = CLIPS[name]
-    c = alex if body == "alex" else vary(alex, *BODIES[body])
+    who, move, settings, seconds = CLIPS[name]
+    c = body(who)
     layer = Layer(c, half=True)
+    if name in TABLE:  # these take the firmness of the table for the chest too, so that both kinds are learned
+        layer.softer = np.ones(len(layer.points))
     dice = np.random.default_rng(sum(map(ord, name)))
     firmer = np.ones(len(layer.points))
     for k in USUAL:  # some parts firmer (tensed), some softer than usual
         firmer *= np.exp(dice.uniform(-0.5, 0.7) * layer.region[k])
-    if name in ("test_jacks", "jumps"):
+    if name in ("test_jacks", "jumps", "alex_test_jacks", "alex_test_run", "alex_jumps", "alex_run"):
         firmer[:] = 1
     settings = dict(settings)
     still = settings.pop("still", None)
@@ -320,21 +351,19 @@ def scene(alex, name):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    a.add_argument("character")
     a.add_argument("folder")
     a.add_argument("--minutes", type=float, default=12, help="do not begin another clip after so many minutes")
     a.add_argument("--only", nargs="*", default=list(CLIPS))
     a = a.parse_args()
     folder, start = Path(a.folder), time.time()
     folder.mkdir(parents=True, exist_ok=True)
-    alex = nce.load(a.character)
     for name in a.only:
         if (folder / f"{name}.npz").exists():
             continue
         if time.time() - start > 60 * a.minutes:
             return print("time is up; run it again to go on")
         t = time.time()
-        c, layer, motion, firmer = scene(alex, name)
+        c, layer, motion, firmer = scene(name)
         flesh = Flesh(c, layer, firmer)
         bones, moved, left = play(c, motion, flesh)
         np.savez_compressed(folder / f"part_{name}.npz", bones=bones, moved=moved, firmer=firmer.astype(np.float32), left=left)

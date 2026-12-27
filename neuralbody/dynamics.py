@@ -38,9 +38,11 @@ class Dynamics:
                 j = up[j]
         # A skeleton for animation often has its spine close to the skin of the back. Turning goes round the middle of the vertebrae
         self.aside = np.zeros((n, 3))
-        for k in ("spine", "chest", "neck"):
+        for k in ("spine", "chest"):
             y = float(s.joint[k][1] - s.low[1]) / float(s.top[1] - s.low[1])
             self.aside[SEGMENTS.index(k)] = s.inside(y, 0, 0.36) - s.joint[k]
+        k = SEGMENTS.index("neck")
+        self.aside[k] = s.joint["neck"] - character.joints[self.bone[k]]
         # where the feet touch the floor: heel, both balls, toes
         self.soles, self.foot = [], []
         for q in "lr":

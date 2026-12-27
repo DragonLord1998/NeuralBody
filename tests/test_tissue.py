@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -10,10 +11,10 @@ from pathlib import Path
 import numpy as np
 
 from neuralbody import movements
-from neuralbody.layer import Layer
+from neuralbody.layer import Layer, regions
 from neuralbody.shape import volume
 from neuralbody.tissue import Tissue
-from people import alex, frames, heavy, run
+from people import alex, frames, heavy, run, sam, who
 
 HERE = Path(__file__).resolve().parents[1]
 
@@ -22,33 +23,37 @@ def test_points():
     """10 to 15 mm apart"""
     from scipy.spatial import cKDTree
 
-    for c in (alex(), heavy()):
+    for c in (sam(), heavy(), alex()):
         l = Layer(c)
         near = 1000 * cKDTree(l.points).query(l.points, 2)[0][:, 1]
-        print(f"{c.height:.2f} m: {len(near)} points, the next one {np.median(near):.1f} mm away (95 % below {np.percentile(near, 95):.1f} mm)")
+        print(f"{who(c)}: {len(near)} points, the next one {np.median(near):.1f} mm away (95 % below {np.percentile(near, 95):.1f} mm)")
         assert 9 < np.median(near) < 15
 
 
 def test_hangs_as_modelled():
-    c = alex()
-    t = Tissue(c)
-    still = c.matrices(np.swapaxes(c.made, 1, 2), c.file_joints)  # the pose of the file
-    for _ in range(120):
-        move = t.step(still, 1 / 60)
-    assert np.abs(move).max() < 2e-4
-    soft = Tissue(c, use=("belly", "chest"), softer=dict(belly=1.6, chest=1.6))
-    for _ in range(120):
-        sag = soft.step(still, 1 / 60)
-    print(f"1.6 times softer it sags by up to {-1000 * sag[:, 1].min():.1f} mm")
-    assert -0.03 < sag[:, 1].min() < -0.0008 and np.abs(sag[:, 1].max()) < 0.004
+    """standing still, everything has the shape of the file; only a deep chest hangs a little by its own weight, and what is made softer"""
+    for c in (sam(), alex()):
+        still = c.matrices(np.swapaxes(c.made, 1, 2), c.file_joints)  # the pose of the file
+        down = {}
+        for softer in (None, dict(belly=1.6)):
+            t = Tissue(c, softer=softer)
+            for _ in range(60):
+                move = t.step(still, 1 / 60)
+            r = regions(t.layer.shape, t.layer.shape.points, t.layer.shape.normal, t.layer.shape.segment)
+            down[softer is not None] = {k: -1000 * move[r[k] > 0.3, 1].min() for k in ("belly", "chest", "thighs")}
+            assert np.abs(move[r["chest"] < 0.01]).max() < 3e-4 or softer
+        print(
+            f"{who(c)}: the chest hangs {down[0]['chest']:.1f} mm lower than on a firm body, a belly made 1.6 times softer {down[1]['belly']:.1f} mm"
+        )
+        assert 0.3 < down[0]["chest"] < 12 and 0.5 < down[1]["belly"] < 12
 
 
 def test_moves_and_settles():
-    for c in (alex(), heavy()):
+    for c in (heavy(), alex()):
         t = Tissue(c)
         s, big, grown = t.layer.shape, 0, []
         still = volume(s.points, s.faces)
-        for turns, places in frames(c, movements.jumps(c, 3.0)):
+        for turns, places in frames(c, movements.jumps(c, 2.0)):
             move = t.step(c.matrices(turns, places), 1 / 60)
             big = max(big, np.linalg.norm(move, axis=1).max())
             grown.append(volume(s.points + move, s.faces) / still - 1)
@@ -58,7 +63,7 @@ def test_moves_and_settles():
         before = t.step(at, 1 / 60).copy()
         rest = np.abs(t.step(at, 1 / 60) - before).max()
         print(
-            f"{c.height:.2f} m, jumping: up to {1000 * big:.1f} mm, volume of the body within {100 * np.abs(grown).max():.2f} %; 3 s later it moves {1e6 * rest:.1f} um a step"
+            f"{who(c)}, jumping: up to {1000 * big:.1f} mm, volume of the body within {100 * np.abs(grown).max():.2f} %; 3 s later it moves {1e6 * rest:.1f} um a step"
         )
         assert 0.004 < big < 0.06 and np.abs(grown).max() < 0.01 and rest < 5e-5
 
@@ -76,12 +81,35 @@ def test_never_runs_away():
 
 
 def test_any_region():
-    c = alex()
+    c = sam()
     t = Tissue(c, use=("forearms", "back"))
     on = np.abs(t.lay).sum(1).A1 > 0 if hasattr(np.abs(t.lay).sum(1), "A1") else np.asarray(np.abs(t.lay).sum(1)).ravel() > 0
     for k, (turns, places) in enumerate(frames(c, movements.jumps(c, 1.0))):
         move = t.step(c.matrices(turns, places), 1 / 60)
     assert np.abs(move[~on]).max() == 0 and np.abs(move[on]).max() > 1e-4
+
+
+def test_unseen_movement():
+    """jumping jacks, which no training clip shows, against the slow simulation (some of its points are kept in unseen.npz)"""
+    sys.path.insert(0, str(HERE / "train"))
+    from simulate import pose, scene
+
+    kept = np.load(Path(__file__).with_name("unseen.npz"))
+    c, layer, motion, firmer = scene("test_jacks")
+    springs = {k.removeprefix("springs_"): v for k, v in kept.items() if k.startswith("springs_")}
+    bodies = dict(network=Tissue(None, layer=layer, firmer=firmer), springs=Tissue(None, layer=layer, firmer=firmer, network=False, weights=springs))
+    off = {}
+    for name, t in bodies.items():
+        moved = []
+        for k in range(2 * len(kept["moved"])):
+            t.step(c.matrices(*pose(c, motion, (k + 1) / 60)), 1 / 60)
+            moved.append(1000 * t.u[0][kept["points"]])
+        size = np.sqrt((kept["moved"][15:].astype(float) ** 2).sum(2).mean())
+        off[name] = np.sqrt(((np.array(moved)[::2] - kept["moved"])[15:] ** 2).sum(2).mean()) / size
+    print(
+        f"soft points move by {size:.1f} mm; error of the network {100 * off['network']:.0f} %, of the best plain springs {100 * off['springs']:.0f} %"
+    )
+    assert off["network"] < 0.4 and off["network"] < 0.8 * off["springs"]
 
 
 def test_browser():

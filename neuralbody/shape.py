@@ -103,9 +103,19 @@ class Shape:
             own[j] = part.get(j, own[p] if p >= 0 else 0)
         self.own = own
         self.segment = own[self.bones[np.arange(len(first)), self.weights.argmax(1)]]
+        self.neck()
         self.weigh()
         self.trunk()
         self.fatten()
+
+    def neck(self):
+        """skeletons for animation often turn the neck in its middle; the vertebrae lie in its back third, and the muscles hold on to them"""
+        J, z = self.joint["neck"], self.points[:, 2]
+        near = (np.abs(self.points[:, 1] - J[1] - 0.02 * self.scale) < 0.010 * self.scale) & (np.abs(self.points[:, 0] - J[0]) < 0.02 * self.scale)
+        near &= np.isin(self.segment, [SEGMENTS.index(k) for k in ("chest", "neck")])
+        if near.sum() > 3:
+            back, deep = z[near].min(), np.ptp(z[near])
+            self.joint["neck"] = np.array([J[0], J[1], np.clip(J[2], back + 0.22 * deep, back + 0.36 * deep)])
 
     def weigh(self):
         x = solid(self.points, self.faces)
@@ -135,6 +145,8 @@ class Shape:
         levels = np.linspace(-0.12, 1.0, 29)
         front, back, wide = np.zeros(29), np.zeros(29), np.zeros(29)
         for k, h in enumerate(levels):
+            if h > 0.95:  # some skins belong to the neck already here
+                on = np.isin(self.segment, [0, 1, 2, SEGMENTS.index("neck")])
             near = on & (np.abs(t - h) < 0.04)
             mid = near & (np.abs(self.points[:, 0]) < 0.035 * self.scale)
             front[k], back[k] = self.points[mid, 2].max(), self.points[mid, 2].min()

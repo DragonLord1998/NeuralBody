@@ -4,7 +4,7 @@ import numpy as np
 
 from neuralbody.breathing import Breath, Chest
 from neuralbody.shape import measure, volume
-from people import alex, heavy, run
+from people import alex, heavy, run, sam, who
 
 
 def closed(f):
@@ -13,7 +13,7 @@ def closed(f):
 
 
 def test_air_is_volume():
-    for c in (alex(), heavy()):
+    for c in (sam(), heavy(), alex()):
         s, chest = measure(c), Chest(c)
         before = volume(s.points, s.faces)
         for litres in (0.5, 1.5, 2.6):
@@ -22,14 +22,14 @@ def test_air_is_volume():
             lungs = 1000 * (sum(volume(p, f) for p, f in chest.lungs()) - chest.empty)
             far = 1000 * np.linalg.norm(move, axis=1).max()
             print(
-                f"{c.height:.2f} m, {litres} l of air: skin grew {grown:.3f} l, lungs {lungs:.3f} l, diaphragm {1000 * chest.down:.0f} mm, skin up to {far:.1f} mm"
+                f"{who(c)}, {litres} l of air: skin grew {grown:.3f} l, lungs {lungs:.3f} l, diaphragm {1000 * chest.down:.0f} mm, skin up to {far:.1f} mm"
             )
             assert abs(grown - litres) < 0.02 * litres and abs(lungs - litres) < 0.02 * litres
         assert all(closed(f) for _, f in chest.lungs())
 
 
 def test_lungs_lie_inside_the_ribs():
-    for c in (alex(), heavy()):
+    for c in (sam(), heavy(), alex()):
         chest = Chest(c)
         for p, _ in chest.lungs():
             assert chest.shape.under_ribs(p).max() < 0.002
@@ -37,7 +37,7 @@ def test_lungs_lie_inside_the_ribs():
 
 def test_ribs():
     """quiet: diaphragm about 1 to 2 cm, pump and bucket alike; full: the pump about four times as far (Luu et al. 2021)"""
-    chest = Chest(alex())
+    chest = Chest(sam())
     chest.set(0.5e-3 * chest.size), chest.lungs()
     assert 0.010 < chest.down < 0.025 and 0.5 < chest.pump / chest.bucket < 1.5
     r = chest.ribs()

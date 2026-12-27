@@ -161,7 +161,7 @@ class Chest:
                 h = low + (top - low) * u - down * (1 - u) ** 3
                 b, z0, z1 = (np.interp(h, side[order], q[order]) for q in (half, back, front))
                 wall = 0.005 * s.scale
-                b, z0, z1 = b - wall, z0 + wall, z1 - wall
+                b, z0, z1 = b - wall, z0 + 1.4 * wall, z1 - wall
                 inner = 0.014 * s.scale + (0.018 * s.scale if m > 0 else 0.005 * s.scale) * np.exp(
                     -(((u - 0.3) / 0.25) ** 2)
                 )  # room for the heart, more on the left

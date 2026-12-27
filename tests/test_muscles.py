@@ -7,7 +7,7 @@ from neuralbody import movements
 from neuralbody.dynamics import JOINTS, Dynamics
 from neuralbody.muscles import Muscles
 from neuralbody.shape import ABOVE, SEGMENTS, measure, volume
-from people import alex, frames, heavy, run
+from people import alex, frames, heavy, run, sam, who
 
 
 def chain(s):
@@ -28,7 +28,7 @@ def chain(s):
 
 
 def test_torques_like_mujoco():
-    c = alex()
+    c = sam()
     m = chain(measure(c))
     d, dice = mujoco.MjData(m), np.random.default_rng(3)
     size, pace, phase = dice.normal(0, 0.5, m.nv), dice.uniform(2, 7, m.nv), dice.uniform(0, 6, m.nv)
@@ -65,11 +65,11 @@ def test_torques_like_mujoco():
 
 
 def test_muscles_make_the_torques():
-    for c in (alex(), heavy()):
+    for c in (sam(), heavy(), alex()):
         m = Muscles(c)
         for name, most in (("stand", 0.3), ("squats", 1.0), ("curls", 0.3), ("twists", 1.0), ("bends", 1.5), ("walk", 1.5)):
-            if m.shape.weight > 70 and name not in ("squats", "walk"):
-                continue  # the hard ones are enough for the second body
+            if c is not sam() and name not in ("squats", "walk"):
+                continue  # the hard ones are enough for the other bodies
             m.dynamics.clear()
             left, need, skin = [], [], []
             for k, (turns, places) in enumerate(frames(c, movements.ALL[name](c, 2.0))):
@@ -78,7 +78,7 @@ def test_muscles_make_the_torques():
                     left.append(np.abs(m.made - m.torque).max()), need.append(np.abs(m.torque).max()), skin.append([m.lift.min(), m.lift.max()])
             left, skin = np.array(left), 1000 * np.array(skin)
             print(
-                f"{c.height:.2f} m {name}: up to {max(need):.0f} Nm, not made by the muscles: {np.percentile(left, 90):.2f} Nm (nine of ten moments), "
+                f"{who(c)} {name}: up to {max(need):.0f} Nm, not made by the muscles: {np.percentile(left, 90):.2f} Nm (nine of ten moments), "
                 f"worst {left.max():.1f}; skin {skin.min():.1f} to {skin.max():.1f} mm"
             )
             assert np.percentile(left, 90) < max(most, 0.03 * max(need))
@@ -87,7 +87,7 @@ def test_muscles_make_the_torques():
 
 def test_lever_arms():
     """in the ranges that measurements on people give"""
-    c = alex()
+    c = sam()
     m = Muscles(c)
     m.step(*next(frames(c, movements.stand(c))), 1 / 60)
     from neuralbody.muscles import WAYS
@@ -105,7 +105,7 @@ def test_lever_arms():
 
 
 def test_volume_stays():
-    c = alex()
+    c = sam()
     m = Muscles(c)
     i = m.names.index("biceps_l")
     from neuralbody.muscles import WAYS
@@ -127,7 +127,7 @@ def test_volume_stays():
 
 def test_fat_hides_muscles():
     lift = []
-    for c in (alex(), heavy()):
+    for c in (sam(), heavy(), alex()):
         m = Muscles(c)
         s, on = m.shape, None
         now = m.area()[0] * 0 + m.area()[1] * 1.3  # every muscle 30 % thicker

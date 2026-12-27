@@ -1,20 +1,29 @@
-"""The two bodies of the tests: Alex, and a taller, heavier variant made by rule."""
+"""The bodies of the tests: Sam, a taller and heavier variant of Sam made by rule, and Alex, a body of another build."""
 
 import functools
 
 import nce
-from neuralbody.example import alex as path
+from neuralbody import example
 from neuralbody.variant import vary
 
 
 @functools.lru_cache
-def alex():
-    return nce.load(path())
+def sam():
+    return nce.load(example.sam())
 
 
 @functools.lru_cache
 def heavy():
-    return vary(alex(), 1.09, 1.25)
+    return vary(sam(), 1.09, 1.25)
+
+
+@functools.lru_cache
+def alex():
+    return nce.load(example.alex())
+
+
+def who(c):
+    return "Sam" if c is sam() else "heavy" if c is heavy() else "Alex"
 
 
 def frames(c, motion, fps=60):

@@ -16,6 +16,9 @@ REGIONS = dict(
 )  # fmt: skip
 USUAL = ("belly", "chest", "seat", "thighs", "upper_arms", "calves")
 FAT_FIRM = 900.0  # Pa, shear modulus of fat with its fine walls
+CHEST_SOFT = 500.0  # Pa, shear modulus of the fat and gland in front of the chest muscle; published values lie far apart, this is our own choice
+CHEST_MUSCLE = 0.010  # metres, how thick the muscle on the ribs is
+SOFTEST = 3.0  # times softer than the table; beyond that a suit or a bra would hold it
 
 
 def regions(shape, points, normal, segment):
@@ -68,7 +71,7 @@ class Layer:
     """
 
     def __init__(self, character, use=USUAL, softer=None, apart=APART, seed=0, half=False):
-        """softer: {region: number}, 1 is usual, 2 is twice as soft. half: only the left side, for training"""
+        """softer: {region: number}, 1 is usual for this body, 2 is twice as soft. half: only the left side, for training"""
         s = self.shape = measure(character)
         dice = np.random.default_rng(seed)
         w = regions(s, s.points, s.normal, s.segment)
@@ -116,6 +119,8 @@ class Layer:
         self.softer = np.exp(sum(part[i] * np.log((softer or {}).get(k, 1.0)) for i, k in enumerate(use)))
         most = sum(part[i] * REGIONS[k][1] for i, k in enumerate(use)) * s.scale
         self.deep(most)
+        self.own = 1 + self.region["chest"] * (self.deep_chest() - 1) if "chest" in use else np.ones(len(self.points))
+        self.softer = self.softer * self.own
         self.axes(character)
         near6 = np.c_[self.points, 0.02 * self.normal]
         d, i = cKDTree(near6).query(near6, NEAR + 1)
@@ -147,9 +152,18 @@ class Layer:
             (ribs | (far > most * 1.3))[:, None], -self.normal, inward / np.maximum(np.linalg.norm(inward, axis=1, keepdims=True), 1e-9)
         )
         inward = unit(inward - 0.6 * self.normal)
-        self.depth = np.clip(np.minimum(far, most), 0.006, None)
+        self.depth, self.far = np.clip(np.minimum(far, most), 0.006, None), far
         self.fat = np.minimum(self.fat, 0.6 * self.depth)
         self.inward = inward
+
+    def deep_chest(self):
+        """how many times softer the chest is than the table says. What is deeper there than muscle is fat and gland. Both are taken as
+        a sheet that hangs from the ribs by its own weight: how far it sinks, against the same sheet of what the table says"""
+        muscle, most = CHEST_MUSCLE * self.shape.scale, SOFTEST
+        soft, meat = np.maximum(self.far - muscle, 0), self.depth - self.fat
+        real = soft**2 / (2 * CHEST_SOFT) + (muscle * soft + muscle**2 / 2) / self.firm
+        table = self.fat**2 / (2 * FAT_FIRM) + (meat * self.fat + meat**2 / 2) / self.firm
+        return 1 + (most - 1) * np.tanh(np.maximum(real / table - 1, 0) / (most - 1))  # gently up to the softest
 
     def axes(self, character):
         s = self.shape

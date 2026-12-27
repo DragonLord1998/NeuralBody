@@ -3,7 +3,7 @@
 import numpy as np
 
 from neuralbody.circulation import Circulation
-from people import alex, run
+from people import run, sam
 
 
 def go(c, work, seconds, dt=0.5, **room):
@@ -12,7 +12,7 @@ def go(c, work, seconds, dt=0.5, **room):
 
 
 def test_work_and_rest():
-    c = Circulation(alex(), age=35)
+    c = Circulation(sam(), age=35)
     go(c, 0, 60)
     rest = {k: c.mean("blood", k) for k in ("cheeks", "ears", "neck", "knees", "knuckles")}
     assert abs(c.beat - 65) < 3 and c.values["sweat"].max() < 0.02
@@ -32,7 +32,7 @@ def test_work_and_rest():
 
 
 def test_cold():
-    c = Circulation(alex())
+    c = Circulation(sam())
     go(c, 0, 900, air=8.0, wind=0.3)
     cold = lambda k: c.mean("cold", k)
     print(
@@ -46,7 +46,7 @@ def test_pressed_skin():
     """it pales and is back in about a second (Schriger and Baraff 1988: 1.0 to 1.2 s; in cold skin 2.9 s)"""
     times = []
     for air in (22.0, 8.0):
-        c = Circulation(alex())
+        c = Circulation(sam())
         go(c, 0, 1200, 2.0, air=air)
         before = c.mean("blood", "knees")
         c.press("knees", 20)
@@ -63,14 +63,14 @@ def test_pressed_skin():
 
 
 def test_water():
-    c = Circulation(alex())
+    c = Circulation(sam())
     where = np.flatnonzero(c.points("neck")[c.shape.one] > 0.5)
     c.wet(where, 0.9)
     assert c.mean("wet", "neck") > 0.5 and c.values["wet"].min() == 0
     go(c, 0, 1800, 2.0)
     assert c.values["wet"].max() < 0.05
     for k, v in c.values.items():
-        assert len(v) == len(alex().file_points) and np.isfinite(v).all() and v.min() >= -1 and v.max() <= 1, k
+        assert len(v) == len(sam().file_points) and np.isfinite(v).all() and v.min() >= -1 and v.max() <= 1, k
 
 
 if __name__ == "__main__":
