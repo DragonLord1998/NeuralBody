@@ -1,7 +1,9 @@
 """All parts together, as NeuralStudio uses them: shapes, sizes, effort that shows, water, a cut, the engine, and the time it takes."""
 
 import functools
+import json
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -82,6 +84,17 @@ def test_quick_enough():
         ms = np.median(each[20:])
         print(f"{ms:.1f} ms of one processor core a picture, {len(c.file_points)} points, {b.tissue.net.n} points of tissue ({name})")
         assert ms < 45  # 33 is wanted; a laptop that is busy with other things needs longer
+
+
+def test_list_for_the_browser():
+    """browser.json names what a page can load from here while it runs: every module of Python, and nothing that is not there"""
+    root = Path(__file__).resolve().parents[1]
+    d = json.loads((root / "browser.json").read_text(encoding="utf-8"))
+    for name, p in d["python"].items():
+        there = {f.name for f in (root / p["at"]).glob("*.py")} - {"demo.py", "__main__.py"}
+        assert there == set(p["files"]), f"{name}: {there ^ set(p['files'])}"
+    for f in (*d.get("modules", {}).values(), *(f for v in d.get("files", {}).values() for f in v)):
+        assert (root / f).is_file(), f
 
 
 if __name__ == "__main__":

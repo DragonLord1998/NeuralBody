@@ -48,6 +48,10 @@ const tissue = new Tissue(await (await fetch('alex.tissue')).arrayBuffer());
 const offset = tissue.step(matrices, dt);   // J x 12 numbers as Character.matrices gives them -> metres for every point of the file
 ```
 
+## From a web page, while it runs
+
+Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it lies in this folder, a minute after every change. A page can load it from there without a copy or a build: `import { Tissue } from 'https://dragonlord1998.github.io/NeuralBody/js/tissue.js'`. The modules of Python run in Pyodide; those that measure a body need SciPy. `browser.json` says what there is to load. [NeuralStudio](https://github.com/DragonLord1998/NeuralStudio) takes its parts that way.
+
 ## Measured
 
 On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex, who has another build and another skeleton. `python tests/test_....py` prints these figures, `pytest tests` works too.

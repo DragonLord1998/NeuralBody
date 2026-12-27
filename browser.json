@@ -1,0 +1,14 @@
+{
+  "name": "NeuralBody",
+  "interface": 1,
+  "python": {
+    "neuralbody": {
+      "at": "neuralbody",
+      "files": ["__init__.py", "body.py", "breathing.py", "circulation.py", "dynamics.py", "example.py", "layer.py", "movements.py", "muscle_table.py", "muscles.py", "shape.py", "tissue.py", "variant.py"]
+    }
+  },
+  "modules": {
+    "tissue": "js/tissue.js",
+    "fast": "js/fast.js"
+  }
+}
