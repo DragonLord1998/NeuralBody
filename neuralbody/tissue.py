@@ -24,7 +24,6 @@ STATIC = 9  # numbers that say what a place is like
 SEEN = 21  # numbers that say how it moves
 WEIGHTS = Path(__file__).with_name("tissue.npz")
 MANY = 8  # steps for one picture at most
-MOST = 0.2  # metres; nothing goes farther than this
 
 
 class Net:
@@ -34,6 +33,7 @@ class Net:
         l = self.layer = layer
         n = self.n = len(l.points)
         self.near = self.between(l.points, l.frame_now(), l.near)
+        self.most = (0.03 + l.depth[:, None]).astype(np.float32)  # metres; no place can go farther than its flesh is deep
         # a coarse net above
         order, free, take = np.random.default_rng(1).permutation(n), np.ones(n, bool), []
         tree = cKDTree(np.c_[l.points, 0.02 * l.normal])
@@ -89,6 +89,13 @@ def springs(own, tune, xp=np):
     a = 2 * e * xp.cos(w * STEP * xp.sqrt(1 - z * z))
     b = -e * e
     return a, b, (1 - a - b) * G / (w * w)
+
+
+def held(u, most, xp=np):
+    """free up to half of the way it can go, then more and more slowly"""
+    half = 0.5 * most
+    over = xp.abs(u) - half
+    return u if over.max() <= 0 else xp.where(over > 0, xp.sign(u) * half * (1 + xp.tanh(over / half)), u)
 
 
 class Anchors:
@@ -172,7 +179,7 @@ class Tissue:
             z = self.size
             seen = np.concatenate((u[0] / z, (u[0] - u[1]) / z, (u[1] - u[2]) / z, (base - u[0]) / z, *f), 1)
             new = base + (self.correct(seen) - self.still) * z
-        new = MOST * np.tanh(new / MOST) if np.abs(new).max() > 0.5 * MOST else new
+        new = held(new, self.net.most)
         self.u, self.f = [new, u[0], u[1]], f
 
     def step(self, matrices, dt):
@@ -210,7 +217,9 @@ class Tissue:
     def save(self, path):
         """everything js/tissue.js needs for this character, in one file: a line of JSON, then the numbers"""
         n, w = self.net, self.w
-        a = dict(a=self.a, b=self.b, c=self.c, size=self.size, known=self.known, still=self.still, frame=self.frame, hold=self.anchors.hold)
+        a = dict(
+            a=self.a, b=self.b, c=self.c, size=self.size, known=self.known, still=self.still, most=n.most, frame=self.frame, hold=self.anchors.hold
+        )
         a |= dict(x=self.layer.file_points, rest=self.layer.frame, one=self.layer.shape.one)
         a |= {f"w_{k}": w[k] for k in ("seen", "far1", "far1_start", "far2", "far2_start", "near", "near_start", "out")}
         for k, m in dict(near=n.near, far=n.far, up=n.up, down=n.down, bones=self.anchors.w, lay=self.lay).items():

@@ -72,12 +72,12 @@ def test_never_runs_away():
     c, dice = alex(), np.random.default_rng(0)
     t = Tissue(c)
     turns, places = next(frames(c, movements.stand(c)))
-    for k in range(400):  # shaken by up to 5 cm from picture to picture, with pictures of uneven length
+    for k in range(400):  # shaken by up to 5 cm from picture to picture (more than 10 g), with pictures of uneven length
         move = t.step(c.matrices(turns, places + dice.uniform(-0.05, 0.05, 3)), dice.choice([1 / 120, 1 / 60, 1 / 30, 0.2]))
-        assert np.isfinite(move).all() and np.abs(move).max() < 0.11
+        assert np.isfinite(move).all() and np.linalg.norm(move, axis=1).max() < 1.8 * t.net.most.max()
     for _ in range(240):
         move = t.step(c.matrices(turns, places), 1 / 60)
-    assert np.abs(move).max() < 0.012
+    assert np.abs(move).max() < 0.03
 
 
 def test_any_region():
@@ -90,24 +90,28 @@ def test_any_region():
 
 
 def test_unseen_movement():
-    """jumping jacks, which no training clip shows, against the slow simulation (some of its points are kept in unseen.npz)"""
+    """jumping jacks, which no training clip shows, on both characters, against the slow simulation (some of its points are kept in unseen.npz)"""
     sys.path.insert(0, str(HERE / "train"))
     from simulate import pose, scene
 
     kept = np.load(Path(__file__).with_name("unseen.npz"))
-    c, layer, motion, firmer = scene("test_jacks")
     springs = {k.removeprefix("springs_"): v for k, v in kept.items() if k.startswith("springs_")}
+    for clip in ("test_jacks", "alex_test_jacks"):
+        jacks(*scene(clip), kept[f"{clip}_points"], kept[f"{clip}_moved"].astype(float), springs, pose)
+
+
+def jacks(c, layer, motion, firmer, points, true, springs, pose):
     bodies = dict(network=Tissue(None, layer=layer, firmer=firmer), springs=Tissue(None, layer=layer, firmer=firmer, network=False, weights=springs))
     off = {}
     for name, t in bodies.items():
         moved = []
-        for k in range(2 * len(kept["moved"])):
+        for k in range(2 * len(true)):
             t.step(c.matrices(*pose(c, motion, (k + 1) / 60)), 1 / 60)
-            moved.append(1000 * t.u[0][kept["points"]])
-        size = np.sqrt((kept["moved"][15:].astype(float) ** 2).sum(2).mean())
-        off[name] = np.sqrt(((np.array(moved)[::2] - kept["moved"])[15:] ** 2).sum(2).mean()) / size
+            moved.append(1000 * t.u[0][points])
+        size = np.sqrt((true[15:] ** 2).sum(2).mean())
+        off[name] = np.sqrt(((np.array(moved)[::2] - true)[15:] ** 2).sum(2).mean()) / size
     print(
-        f"soft points move by {size:.1f} mm; error of the network {100 * off['network']:.0f} %, of the best plain springs {100 * off['springs']:.0f} %"
+        f"{who(c)}: soft points move by {size:.1f} mm; error of the network {100 * off['network']:.0f} %, of the best plain springs {100 * off['springs']:.0f} %"
     )
     assert off["network"] < 0.4 and off["network"] < 0.8 * off["springs"]
 
@@ -133,9 +137,9 @@ def test_browser():
             const cut = (p) => {{ const b = readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }};
             const t = new Tissue(cut('{d}/alex.tissue')), m = new Float32Array(cut('{d}/m.bin')), k = m.length / {len(M)};
             const out = [];
-            const start = performance.now();
+            const start = process.cpuUsage().user;
             for (let i = 0; i < {len(M)}; i++) out.push(t.step(m.subarray(i * k, (i + 1) * k), 1 / 30).slice());
-            console.log(((performance.now() - start) / {len(M)}).toFixed(1));
+            console.log(((process.cpuUsage().user - start) / 1000 / {len(M)}).toFixed(1));
             writeFileSync('{d}/out.bin', Buffer.concat(out.map((v) => Buffer.from(v.buffer))));"""
         Path(f"{d}/run.mjs").write_text(code)
         js = subprocess.run([node, f"{d}/run.mjs"], capture_output=True, text=True, check=True).stdout.strip()

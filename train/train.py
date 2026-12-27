@@ -17,7 +17,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import simulate  # noqa: E402
-from neuralbody.tissue import MOST, SEEN, STATIC, STEP, Anchors, Net, Tissue, _tune, springs  # noqa: E402
+from neuralbody.tissue import SEEN, STATIC, STEP, Anchors, Net, Tissue, _tune, held, springs  # noqa: E402
 
 WIDE = FAR = 24
 LONGEST = 48
@@ -46,6 +46,7 @@ class Clip:
             np.savez(keep, load=np.array(F), moved=np.einsum("nba,tnb->tna", self.layer.frame, moved).astype(np.float32))
         k = np.load(keep)
         self.load, self.moved = torch.from_numpy(k["load"]), torch.from_numpy(k["moved"])
+        self.most = torch.from_numpy(self.net.most)
         self.soft = torch.from_numpy(self.layer.soft.astype(np.float32))[:, None]
         self.m = {}
         for flip in (0, 1):
@@ -108,7 +109,7 @@ class Model(torch.nn.Module):
             if network:
                 seen = torch.cat((u[0] / z, (u[0] - u[1]) / z, (u[1] - u[2]) / z, (base - u[0]) / z, *f), 1)
                 new = base + (self.correct(seen, known, m) - still) * z
-            new = MOST * torch.tanh(new / MOST) if new.detach().abs().max() > 0.5 * MOST else new
+            new = held(new, clip.most, torch)
             u = [new, u[0], u[1]]
             out.append(new * s)
         return torch.stack(out)
@@ -139,7 +140,7 @@ def main():
     a.add_argument("--rate", type=float, default=3e-3)
     a.add_argument("--whole", type=float, default=50, help="minutes of the whole training: the learning rate falls to a tenth until then")
     a.add_argument("--test", action="store_true")
-    a.add_argument("--sample", help="writes a few points of test_jacks and the plain springs into this file, for tests/test_tissue.py")
+    a.add_argument("--sample", help="writes a few points of the jumping jacks and the plain springs into this file, for tests/test_tissue.py")
     a = a.parse_args()
     begun, folder = time.time(), Path(a.folder)
     state = Path(a.state or folder / "training.pt")
@@ -218,10 +219,12 @@ def main():
         if (folder / "tissue.npz").exists():
             check(tests[0], folder)
         if a.sample:
-            jacks = next(c for c in tests if c.name == "test_jacks")
-            points = np.flatnonzero(jacks.layer.soft > 0.3)[::7]
-            plain = {f"springs_{k}": v for k, v in np.load(folder / "springs.npz").items()}
-            np.savez_compressed(a.sample, points=points, moved=(1000 * jacks.moved.numpy()[::2, points]).astype(np.float16), **plain)
+            out = {f"springs_{k}": v for k, v in np.load(folder / "springs.npz").items()}
+            for c in tests:
+                if "jacks" in c.name:
+                    points = np.flatnonzero(c.layer.soft > 0.3)[::12]
+                    out |= {f"{c.name}_points": points, f"{c.name}_moved": (1000 * c.moved.numpy()[::2, points]).astype(np.float16)}
+            np.savez_compressed(a.sample, **out)
 
 
 def check(clip, folder):
