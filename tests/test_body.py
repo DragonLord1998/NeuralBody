@@ -93,9 +93,12 @@ def test_quick_enough():
 def test_list_for_the_browser():
     """browser.json names what a page loads from here while it runs. All of it is there, and its Python runs alone: with NumPy, but without SciPy,
     the engine and the other modules of this package"""
-    until = ("breathing.py", "shape.py")  # NeuralStudio takes Breath from there until it has Life; they need SciPy, and leave the list then
+    # This repo goes online before the studio that is built for it, so what the older studio takes stays until it has changed over: Breath from
+    # breathing.py, which needs SciPy, until it has Life; and the soft tissue step by step until it has createFlesh
+    until = ("breathing.py", "shape.py")
     root = Path(__file__).resolve().parents[1]
     d = json.loads((root / "browser.json").read_text(encoding="utf-8"))
+    assert d["interface"] == 1 and set(until) <= set(d["python"]["neuralbody"]["files"]) and {"tissue", "skin", "flesh"} <= set(d["modules"])
     for f in (*d.get("modules", {}).values(), *(f for v in d.get("files", {}).values() for f in v)):
         assert (root / f).is_file(), f
     for name, p in d["python"].items():
