@@ -43,7 +43,7 @@ class Body:
         self.room = dict(air=22.0, wind=0.15, humid=0.5)
         self.offset = np.zeros((len(c.file_points), 3), np.float32)
         self.values = self.blood.values if self.blood else {}
-        self.work, self.watts, self.line, self.since = 0.0, 0.0, None, 1.0
+        self.work, self.watts, self.long, self.since = 0.0, 0.0, None, 1.0
         # breathing is worked out in the common pose, the offset is wanted in the axes of the file
         if self.chest:
             made = np.einsum("nk,nkab->nab", s.weights, c.made[s.bones])
@@ -94,12 +94,11 @@ class Body:
     def burnt(self, dt):
         """watts: heat of tensed muscle, and the work of those that shorten"""
         m = self.muscles
-        now, self.line = m.length.copy(), m.length
+        now = m.length.copy()
+        shorter = np.maximum((now if self.long is None else self.long) - now, 0)
+        self.long = now
         heat = BURNS * MUSCLE * float((m.volume * np.maximum(m.active - 0.02, 0)).sum())
-        if getattr(self, "_line", None) is None:
-            self._line = now
-        moved, self._line = self._line - now, now
-        return heat + 1.25 * float((m.pull * np.maximum(moved, 0)).sum()) / dt
+        return heat + 1.25 * float((m.pull * shorter).sum()) / dt
 
     def wet(self, where, how_much):
         """water on the skin, 0..1. where: point numbers of the file, a value for each point, or a name (circulation.places)"""
@@ -118,7 +117,7 @@ class Body:
             self.muscles.dynamics.clear()
         if self.tissue:
             self.tissue.clear()
-        self._line = None
+        self.long = None
 
     def report(self):
         """a few numbers for people"""
