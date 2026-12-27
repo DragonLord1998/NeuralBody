@@ -8,7 +8,12 @@
     }
   },
   "modules": {
+    "flesh": "js/flesh.js",
+    "skin": "js/skin.js",
     "tissue": "js/tissue.js",
     "fast": "js/fast.js"
+  },
+  "files": {
+    "flesh": ["flesh/alex.flesh", "flesh/sam.flesh"]
   }
 }

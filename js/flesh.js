@@ -1,0 +1,153 @@
+// Flesh that hangs, swings and breathes, for any page that draws a character. It is worked out in a worker of its own, moment by moment; between
+// two moments the skin is blended here, so that a page may draw as often as it likes.
+//
+//   const flesh = await createFlesh({ character: 'alex.flesh', points, normals, faces });
+//   flesh.moment({ time, bones, air });       // some thirty times a second, whenever the bones are known
+//   const skin = flesh.at(time);              // for each picture: { offset, normals }, or null as long as there is nothing yet
+//   flesh.softness = 1.5;
+//
+// character   the file of `python -m neuralbody prepare`: an address, or its bytes
+// points, normals, faces   the mesh as it is drawn, in metres, in the order of the .glb the file was made from
+// names       names of the bones in the order in which the page has them; left out: the order of the file (flesh.names)
+// bears       how hard a movement may pull at the flesh at most, in g; only for bones that jump from one moment to the next (see tissue.py)
+// springs     true: without the network, for half the time; a slow device comes to that by itself
+// time        seconds; a moment that lies before the last one begins anew
+// bones       bones x 12, rows of 3 x 4: from the file into the room, without the offset
+// air         litres in the lungs on top of a quiet breath out
+// offset      metres, three for each point, to be added to the points of the file before the bones move them
+//
+// Draw a little more than one moment behind the newest one, so that the skin is there in time.
+
+const SOFTLY = 1.2; // seconds in which it comes, as somebody is in the picture already
+const MOMENTS = 4; // that may wait for the worker; when it is too slow, the oldest one is left out
+
+/** -> Flesh, as soon as it is ready. Throws if there is no such file, or if it is for another character */
+export async function createFlesh({ character, points, normals, faces, names = null, softness = 1, bears = 0, springs = false }) {
+  const from = typeof character === 'string' || character instanceof URL ? new URL(character, globalThis.document?.baseURI).href : character;
+  const mesh = { points: Float32Array.from(points), normals: Float32Array.from(normals), faces: Uint32Array.from(faces) };
+  const flesh = new Flesh(mesh.normals, softness, springs);
+  try {
+    await flesh.begin({ t: 'start', from, mesh, names, softness, bears, springs });
+  } catch (e) {
+    flesh.end();
+    throw e;
+  }
+  return flesh;
+}
+
+// A page may only start workers of its own address. One that comes from elsewhere is brought in by a line that belongs to the page.
+function beside(file) {
+  const url = new URL(file, import.meta.url);
+  if (url.origin === globalThis.location?.origin) return new Worker(url, { type: 'module' });
+  const line = URL.createObjectURL(new Blob([`import ${JSON.stringify(url.href)};`], { type: 'text/javascript' }));
+  return new Worker(line, { type: 'module' });
+}
+
+class Flesh {
+  #worker = beside('./flesh_worker.js');
+  #waiting = [];
+  #skins = [];
+  #spare = [];
+  #busy = false;
+  #run = 0; // counts how often the world began anew
+  #last = -Infinity;
+  #begun = null; // time of the world at which the first skin was there
+  #shown = null;
+  #home;
+  #many;
+  #softness;
+
+  constructor(normals, softness, springs) {
+    this.#home = normals;
+    this.#softness = softness;
+    this.names = null; // of the bones, as the file has them
+    this.springs = springs; // true: without the network, asked for or because the device is too slow for it
+    this.ms = 0; // what the last moment took in the worker
+  }
+
+  begin(start) {
+    return new Promise((good, bad) => {
+      this.#worker.onerror = (e) => (e.preventDefault?.(), bad(new Error(e.message || 'the worker for the flesh could not be loaded')));
+      this.#worker.onmessage = ({ data: m }) => {
+        if (m.t === 'here')
+          this.#worker.postMessage(start); // said earlier, it could be lost
+        else if (m.t === 'none') bad(new Error(m.text));
+        else if (m.t === 'ready') ((this.names = m.names), (this.#many = 12 * (start.names ?? m.names).length), good());
+        else this.#hear(m);
+      };
+    });
+  }
+
+  #hear(m) {
+    this.#busy = false;
+    this.ms = m.ms;
+    this.springs = m.springs;
+    if (m.run === this.#run) this.#skins.push(m);
+    else this.#spare.push(m);
+    if (this.#skins.length > MOMENTS) this.#spare.push(this.#skins.shift());
+    this.#next();
+  }
+
+  #next() {
+    if (this.#busy || !this.#waiting.length) return;
+    const { offset, normals } = this.#spare.pop() ?? {};
+    const m = this.#waiting.shift();
+    this.#busy = true;
+    this.#worker.postMessage({ t: 'moment', ...m, offset, normals }, [m.bones.buffer, ...(offset ? [offset.buffer, normals.buffer] : [])]);
+  }
+
+  /** true when the worker has worked out all it was told */
+  get idle() {
+    return !this.#busy && !this.#waiting.length;
+  }
+
+  /** 1 as this body is, 2 twice as soft, 0.5 half */
+  get softness() {
+    return this.#softness;
+  }
+
+  set softness(softness) {
+    this.#softness = softness;
+    this.#worker.postMessage({ t: 'soften', softness, springs: this.springs });
+  }
+
+  moment({ time, bones, air = 0 }) {
+    if (bones.length !== this.#many) throw new Error(`${this.#many} numbers, 12 for each bone, not ${bones.length}`);
+    if (time < this.#last) {
+      this.#run++;
+      this.#spare.push(...this.#skins);
+      this.#skins = [];
+      this.#waiting = [];
+      if (this.#shown) this.#begun = -Infinity; // it is there already and need not come a second time
+    }
+    this.#last = time;
+    this.#waiting.push({ run: this.#run, time, bones: Float32Array.from(bones), air });
+    if (this.#waiting.length > MOMENTS) this.#waiting.shift();
+    this.#next();
+  }
+
+  /** the skin at this time: the same two arrays each time, to be used at once */
+  at(time) {
+    const skins = this.#skins;
+    const home = this.#home;
+    while (skins.length > 2 && skins[1].time <= time) this.#spare.push(skins.shift());
+    if (!skins.length) return this.#shown; // nothing yet, or just begun anew: then it stays as it was for a moment
+    const [a, b = a] = skins;
+    this.#begun ??= time;
+    const come = Math.min(1, (time - this.#begun) / SOFTLY);
+    const much = come * come * (3 - 2 * come);
+    const u = b.time > a.time ? Math.max(0, Math.min(1, (time - a.time) / (b.time - a.time))) : 1;
+    const p = (1 - u) * much;
+    const q = u * much;
+    const { offset, normals } = (this.#shown ??= { offset: new Float32Array(home.length), normals: new Float32Array(home.length) });
+    for (let i = 0; i < home.length; i++) {
+      offset[i] = p * a.offset[i] + q * b.offset[i];
+      normals[i] = (1 - much) * home[i] + p * a.normals[i] + q * b.normals[i];
+    }
+    return this.#shown;
+  }
+
+  end() {
+    this.#worker.terminate();
+  }
+}

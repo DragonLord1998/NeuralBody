@@ -29,28 +29,52 @@ body.room["air"] = 8                     # degrees C
 - [x] **Breathing.** Twelve pairs of ribs on their own axes (pump handle above, bucket handle below), a diaphragm, a belly, two closed lungs. Work leaves an oxygen debt that is paid back while the breath calms down; neck and belly muscles help when it is hard.
 - [x] **Circulation.** Heartbeat, two temperatures, blood in the skin of each region, pressed skin, cold, sweat that dries and runs down, water from outside.
 - [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles make the tissue above them firmer. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it.
+- [x] **Soft tissue and breath on a web page**, in a worker, for any page that draws a character: see [below](#on-a-web-page).
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
 
 Each part works alone:
 
 ```python
 from neuralbody.muscles import Muscles            # m.step(turns, places, dt); m.active, m.torque, m.mesh(i)
-from neuralbody.breathing import Chest, Breath    # Chest(c).set(cubic_metres); .ribs(), .lungs(), .diaphragm()
+from neuralbody.breathing import Chest            # Chest(c).set(cubic_metres); .ribs(), .lungs(), .diaphragm()
+from neuralbody.breath import Breath              # Breath(weight).step(work, dt); .litres, .pace; needs NumPy only
 from neuralbody.circulation import Circulation    # Circulation(c).step(work, dt).values
 from neuralbody.tissue import Tissue              # Tissue(c, use=("belly", "thighs"), softer={"belly": 1.5}).step(matrices, dt)
 ```
 
-Soft regions: belly, chest, seat, thighs, upper_arms, calves (these are the default), flanks, back, forearms. `softer` makes a region softer than usual (up to about 1.7 was trained); it then swings more and hangs a little lower. `js/tissue.js` is the same for the browser, with nothing to install (its costly loops are WebAssembly, put together in `js/fast.js`); `Tissue(character).save("alex.tissue")` makes its file:
+Soft regions: belly, chest, seat, thighs, upper_arms, calves (these are the default), flanks, back, forearms. `softer` makes a region softer than usual (up to about 1.7 was trained); it then swings more and hangs a little lower.
 
-```js
-import { Tissue } from './js/tissue.js';
-const tissue = new Tissue(await (await fetch('alex.tissue')).arrayBuffer());
-const offset = tissue.step(matrices, dt);   // J x 12 numbers as Character.matrices gives them -> metres for every point of the file
+## On a web page
+
+```sh
+python -m neuralbody prepare alex.glb --out alex.flesh       # a few seconds, 0.3 to 0.5 MB; ready for Alex and Sam in flesh/
 ```
 
-## From a web page, while it runs
+```js
+import { createFlesh } from 'https://dragonlord1998.github.io/NeuralBody/js/flesh.js';
 
-Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it lies in this folder, a minute after every change. A page can load it from there without a copy or a build: `import { Tissue } from 'https://dragonlord1998.github.io/NeuralBody/js/tissue.js'`. The modules of Python run in Pyodide; those that measure a body need SciPy. `browser.json` says what there is to load. [NeuralStudio](https://github.com/DragonLord1998/NeuralStudio) takes its parts that way.
+const flesh = await createFlesh({ character: 'alex.flesh', points, normals, faces });   // the mesh as in the .glb, in metres
+flesh.moment({ time, bones, air });       // some thirty times a second: seconds, 12 numbers for each bone, litres in the lungs
+const skin = flesh.at(time - 0.04);       // for each picture: { offset, normals }, or null as long as there is nothing yet
+flesh.softness = 1.5;                     // 1 as this body is, 2 twice as soft, 0.5 half
+```
+
+`offset` is added to the points of the file before the bones move them. The work is done in a worker of its own, also when the page has another address than this repo. Between two moments the skin is blended, so ask for a time a little more than one moment back. A device that is too slow for the network goes on with the springs alone (`flesh.springs`). The other options are described at the top of [js/flesh.js](js/flesh.js): bones in another order (`names`), and a limit for bones that jump (`bears`).
+
+The file belongs to one character as it is. It holds a sum of the points, and `createFlesh` says so when the two do not fit. After a change to the character it has to be made again. Without a worker, `js/skin.js` does the same step by step, and `js/tissue.js` the soft tissue alone. None of it needs anything installed; the costly loops are WebAssembly, put together in `js/fast.js`.
+
+**The breath** is one Python file with NumPy, for Pyodide or a server:
+
+```python
+from neuralbody.breath import Breath, Lungs
+breath = Breath(weight=63)
+breath.step(0.4, dt)                      # work: 0..1 of the most this body can do for minutes
+breath.litres                             # `air` for the page; breath.asleep, breath.much and breath.pace: see the class
+
+lungs = Lungs(engine)                     # or: an engine of NeuralCharacterEngine breathes by it from now on
+```
+
+Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it lies in this folder, a minute after every change. `browser.json` names what a page loads from there. [NeuralStudio](https://github.com/DragonLord1998/NeuralStudio) takes its parts that way.
 
 ## Measured
 
@@ -71,9 +95,10 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Pressed skin is back after | 1.2 s, 2.4 s in the cold (measured on people: 1.0 to 1.2 s, 2.9 s) |
 | Soft tissue, jumping | up to 91 mm on Alex, 28 mm on the heavier Sam; 3 s after landing it moves by less than 0.01 mm a step |
 | Volume of the whole body while soft parts swing (jumping) | within 0.9 % on Alex, 0.6 % on the heavier Sam |
-| Skin that turns over in a jump | at most 7 of 42,447 faces on Alex, none on the heavier Sam; it was 71 and 2 before the skin was evened out over 20 mm |
+| Skin that turns over in a jump | at most 6 of 42,447 faces on Alex, none on the heavier Sam; 71 and 2 if the skin is not evened out |
 | Standing still | the chest hangs 17 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
-| Python and browser version | the same to 0.001 mm |
+| Python and browser version | the same to 0.01 mm; with the breath, from a prepared file, to 0.1 mm |
+| A web page in Chromium on the laptop below, with `createFlesh` and nothing drawn | 60 pictures a second; 9 ms for each of the thirty moments a second in the worker, 1 ms a picture on the page, ready after 0.3 s |
 
 **Soft tissue against the slow simulation.** Two movements the network did not learn from: jumping jacks, which are in no training clip, and running, quicker than in any of them. The error is the distance to the simulation as part of the movement of the soft skin (both root mean square; the skin moves by 3 to 4 mm on Sam and 18 to 20 mm on Alex). The simulation knows only the left half of a body. For the right side the whole body does the movement as in a mirror. The first number is the left side, the second the right one.
 
@@ -86,7 +111,18 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Sam, jumping jacks, points 20 mm apart | 46 and 45 % | 37 and 33 % |
 | Alex, jumping jacks, points 20 mm apart | 45 and 45 % | 26 and 32 % |
 
-The 20 mm over which the skin is evened out were chosen on these same clips, out of four widths, as the widest that made no body worse; the network itself has not seen them.
+The widths over which the skin is evened out (20 mm where flesh is firm, 50 mm where it hangs) were chosen on these same clips, and on the walk and the jump below; the network itself has not seen them.
+
+**A walk and a jump as NeuralCharacterEngine makes them**, on Alex, points 20 mm apart, thirty moments a second, against the same slow simulation. `bears` is the option that holds back hard pulls, for bones that jump from one moment to the next:
+
+| | Simulation | As it is | `bears=8` | `bears=4` | `bears=2` |
+| --- | --- | --- | --- | --- | --- |
+| Farthest way in the jump | 118 mm | 114 mm | 114 mm | 110 mm | 93 mm |
+| Error in the jump | | 32 % | 32 % | 35 % | 48 % |
+| Error in the walk | | 28 % | 28 % | 28 % | 28 % |
+| A foot is set down 6 cm away within one moment: the leg quivers by | | 28 mm | 23 mm | 14 mm | 6 mm |
+
+In that jump up to 38 of 42,447 faces turn over, a hundredth of a percent of the skin and most of it deep in creases; in the simulation it is 15.
 
 The points are strewn at random. Before the skin was evened out, with seven nets of points (four 11 mm, three 20 mm apart) in all four cases, the network was between 23 and 37 % off and the springs between 38 and 49 %; the network was better on both sides every time.
 
@@ -103,7 +139,7 @@ The points are strewn at random. Before the skin was evened out, with seven nets
 
 The browser version was timed in Node.js, without drawing anything.
 
-For a page that has more to do than this, take the points farther apart: `Tissue(character, apart=0.020).save("alex.tissue")`, or `Body(character, apart=0.020)`. `network=False` leaves the network out. Building a `Body` takes about 5 s.
+The file for a page has its points 20 mm apart (`--apart` changes that); in Python it is `Body(character, apart=0.020)`. `network=False` leaves the network out. Building a `Body` takes about 5 s.
 
 ## Training
 
@@ -130,7 +166,7 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 - Turning the forearm, moving the shoulder blade, fingers and face have no muscles.
 - Values are worked out for all points, also below painted clothes. Clothes do not keep heat or soak up sweat.
 - The breath is drawn on the skin of the trunk only; the spine does not stretch.
-- Only the soft tissue has a browser version. Muscles, breath and blood are Python; the demo page plays back what Python worked out.
+- Only the soft tissue and the breath have a browser version. Muscles and blood are Python; the demo page plays back what Python worked out.
 - The dome of the diaphragm goes farther down in a full breath (40 to 72 mm for 1.5 litres) than most measurements on people.
 
 ## The Neural series
@@ -154,7 +190,7 @@ Both come with [NeuralCharacterEngine](https://github.com/DragonLord1998/NeuralC
 - **Alex**, by DragonLord1998, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The head is based on [GNM](https://github.com/google/GNM) by Google (Apache 2.0). The demo shows Alex.
 - **Sam**, made from the body data of [MakeHuman](http://www.makehumancommunity.org) (CC0).
 
-The soft-tissue network learned from simulated movements of both. No other character data belongs in this repo.
+`flesh/alex.flesh` and `flesh/sam.flesh` are worked out from them and have the same licences. The soft-tissue network learned from simulated movements of both. No other character data belongs in this repo.
 
 ## Built on
 
