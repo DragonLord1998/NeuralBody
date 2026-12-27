@@ -84,13 +84,15 @@ class Chest:
         top, low = self.levels[0], self.levels[9]
         cover = self.on_trunk * ramp(x[:, 1], low - 0.07 * s.scale, low + 0.02) * (1 - ramp(x[:, 1], top, top + 0.09 * s.scale))
 
+        slide = 0.35 + 0.65 * ramp(d[:, :1], 0.025 * s.scale, 0.050 * s.scale)  # thin skin slides on the ribs, deep soft tissue goes with them
+
         def ride(pump, bucket):
             """how the skin follows ribs that turned so far"""
             move = (self.turned(pump, bucket) - self.rib)[:10].reshape(-1, 3)
             move = np.concatenate((move, move * [-1, 1, 1]))
             v = np.einsum("nk,nka->na", w, move[i])
             across = (v * n).sum(1, keepdims=True) * n
-            return (across + 0.35 * (v - across)) * cover[:, None]  # the skin slides on the ribs
+            return (across + slide * (v - across)) * cover[:, None]
 
         z0, z1 = np.interp(s.up, s.levels, s.back), np.interp(s.up, s.levels, s.front)
         ahead = (x[:, 2] - z0) / np.maximum(z1 - z0, 1e-6)

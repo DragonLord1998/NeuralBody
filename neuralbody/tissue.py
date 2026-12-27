@@ -24,7 +24,7 @@ STATIC = 9  # numbers that say what a place is like
 SEEN = 21  # numbers that say how it moves
 WEIGHTS = Path(__file__).with_name("tissue.npz")
 MANY = 8  # steps for one picture at most
-MOST = 0.06  # metres; nothing goes farther than this
+MOST = 0.2  # metres; nothing goes farther than this
 
 
 class Net:

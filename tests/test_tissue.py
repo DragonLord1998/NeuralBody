@@ -45,7 +45,7 @@ def test_hangs_as_modelled():
         print(
             f"{who(c)}: the chest hangs {down[0]['chest']:.1f} mm lower than on a firm body, a belly made 1.6 times softer {down[1]['belly']:.1f} mm"
         )
-        assert 0.3 < down[0]["chest"] < 12 and 0.5 < down[1]["belly"] < 12
+        assert 0.3 < down[0]["chest"] < 25 and 0.5 < down[1]["belly"] < 12
 
 
 def test_moves_and_settles():
@@ -65,7 +65,7 @@ def test_moves_and_settles():
         print(
             f"{who(c)}, jumping: up to {1000 * big:.1f} mm, volume of the body within {100 * np.abs(grown).max():.2f} %; 3 s later it moves {1e6 * rest:.1f} um a step"
         )
-        assert 0.004 < big < 0.06 and np.abs(grown).max() < 0.01 and rest < 5e-5
+        assert 0.004 < big < 0.12 and np.abs(grown).max() < 0.01 and rest < 5e-5
 
 
 def test_never_runs_away():

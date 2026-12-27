@@ -92,7 +92,7 @@ class Flesh:
         D = np.stack([X[T[:, k]] - X[T[:, 0]] for k in (1, 2, 3)], 2)
         det = np.linalg.det(D)
         T[det < 0] = T[det < 0][:, [0, 2, 1, 3]]
-        good = np.abs(det) > 1e-13
+        good = np.abs(det) > 0.01 * np.median(np.abs(det))  # slivers only make the sums stiff
         T, kind = T[good], kind[good]
         D = np.stack([X[T[:, k]] - X[T[:, 0]] for k in (1, 2, 3)], 2)
         self.volume = np.linalg.det(D) / 6
@@ -184,14 +184,44 @@ class Flesh:
         self.u[:] = 0
         load = self.load(R)
         if np.abs(load).max() > 1e-9:
-            A = self.stiff + sp.diags(np.repeat(self.m * 40.0, 3))
-            solve = factor(A)
-            for k in range(many):
-                step = solve((load - self.force(self.u)).ravel()).reshape(-1, 3)
-                self.u += step
-                if np.abs(step).max() < 3e-6:
-                    break
+            solve = factor(self.stiff + sp.diags(np.repeat(self.m * 40.0, 3)))
+            for part in (0.3, 0.6, 1.0):  # soft flesh takes its weight little by little
+                self.u, left = self.fit(lambda u: part * load - self.force(u), self.u, solve, many, 2e-3)
+            if not left < 0.05:
+                raise ArithmeticError(f"the flesh does not come to rest, forces are off by {left:.2f} of its weight")
         self.begin(X, R)
+
+    def fit(self, off, u, solve, rounds, good, r=None):
+        """moves the nodes until the forces fit; off(u): what is still too much -> places, and how badly it fits (part of the weight)"""
+        size = np.linalg.norm(self.m) * G
+        r = off(u) if r is None else r
+        left, old = np.linalg.norm(r) / size, []
+        for k in range(rounds):
+            if left < good:
+                break
+            # the matrix is that of flesh at rest; the last few steps teach it how stretched flesh answers (L-BFGS)
+            q, keep = r.ravel().copy(), []
+            for ds, dy, rho in reversed(old):
+                keep.append(rho * (ds @ q))
+                q -= keep[-1] * dy
+            way = solve(q)
+            for (ds, dy, rho), al in zip(old, reversed(keep)):
+                way += (al - rho * (dy @ way)) * ds
+            way = way.reshape(-1, 3)
+            part = min(1.0, 0.012 / max(np.sqrt((way**2).sum(1).max()), 1e-9))  # no node moves more than 12 mm at once
+            for _ in range(5):
+                r2 = off(u + part * way)
+                now = np.linalg.norm(r2) / size
+                if now < 1.5 * left:  # a little worse for once is allowed, that finds the way out of a corner
+                    break
+                part *= 0.4
+            ds, dy = (part * way).ravel(), (r - r2).ravel()
+            if ds @ dy > 1e-12 * (dy @ dy) ** 0.5 * (ds @ ds) ** 0.5:
+                old = (old + [(ds, dy, 1 / (ds @ dy))])[-6:]
+            else:
+                old = []
+            u, r, left = u + part * way, r2, now
+        return u, left
 
     def begin(self, X, R):
         x = X + np.einsum("nab,nb->na", R, self.u)
@@ -211,35 +241,9 @@ class Flesh:
         push = self.load(R) - self.m[:, None] * np.einsum("nba,nb->na", R, known)
         w = self.m[:, None] * 9 / (4 * H * H)
         drag = self.stiff @ ((u0 - 4 * u1) * LOSS / (2 * H)).ravel()
-        size = np.linalg.norm(self.m) * G
         off = lambda u: push - w * u - self.force(u) - (drag + self.stiff @ (u * 1.5 * LOSS / H).ravel()).reshape(-1, 3)
         u, r = min(((q, off(q)) for q in (2 * u1 - u0, u1)), key=lambda q: np.linalg.norm(q[1]))
-        left, old = np.linalg.norm(r) / size, []
-        for k in range(rounds):
-            if left < good:
-                break
-            # the matrix is that of flesh at rest; the last few steps teach it how stretched flesh answers (L-BFGS)
-            q, keep = r.ravel().copy(), []
-            for ds, dy, rho in reversed(old):
-                keep.append(rho * (ds @ q))
-                q -= keep[-1] * dy
-            way = self.solve(q)
-            for (ds, dy, rho), al in zip(old, reversed(keep)):
-                way += (al - rho * (dy @ way)) * ds
-            way = way.reshape(-1, 3)
-            part = min(1.0, 0.012 / max(np.sqrt((way**2).sum(1).max()), 1e-9))  # no node moves more than 12 mm at once
-            for _ in range(5):
-                r2 = off(u + part * way)
-                now = np.linalg.norm(r2) / size
-                if now < 1.5 * left:  # a little worse for once is allowed, that finds the way out of a corner
-                    break
-                part *= 0.4
-            ds, dy = (part * way).ravel(), (r - r2).ravel()
-            if ds @ dy > 1e-12 * (dy @ dy) ** 0.5 * (ds @ ds) ** 0.5:
-                old = (old + [(ds, dy, 1 / (ds @ dy))])[-6:]
-            else:
-                old = []
-            u, r, left = u + part * way, r2, now
+        u, left = self.fit(off, u, self.solve, rounds, good, r)
         if not left < 0.5:
             raise ArithmeticError(f"the flesh came apart, forces are off by {left:.2f} of its weight")
         x = X + np.einsum("nab,nb->na", R, u)
@@ -335,9 +339,7 @@ def scene(name):
     """the character, its layer, its movement and how firm it is, always the same for one name"""
     who, move, settings, seconds = CLIPS[name]
     c = body(who)
-    layer = Layer(c, half=True)
-    if name in TABLE:  # these take the firmness of the table for the chest too, so that both kinds are learned
-        layer.softer = np.ones(len(layer.points))
+    layer = Layer(c, half=True, shallow=name in TABLE)  # some with a chest as firm as the table says, so that both kinds are learned
     dice = np.random.default_rng(sum(map(ord, name)))
     firmer = np.ones(len(layer.points))
     for k in USUAL:  # some parts firmer (tensed), some softer than usual

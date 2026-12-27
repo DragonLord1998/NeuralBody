@@ -7,7 +7,7 @@
 
 const STEP = 1 / 60;
 const G = 9.81;
-const MOST = 0.06;
+const MOST = 0.2;
 const MANY = 8;
 
 /** what was saved: a line of JSON that says where each array lies, then the numbers */

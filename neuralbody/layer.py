@@ -11,14 +11,14 @@ APART = 0.0105  # metres: no two points are nearer; the nearest neighbour is the
 NEAR = 6  # neighbours of every point
 # region: how firm the flesh between fat and bone is when nothing is tensed (shear modulus, Pa), and how deep it can be at most (metres)
 REGIONS = dict(
-    belly=(1500, 0.060), chest=(1700, 0.045), seat=(2300, 0.070), thighs=(3300, 0.070), upper_arms=(3000, 0.045),
+    belly=(1500, 0.060), chest=(1700, 0.120), seat=(2300, 0.070), thighs=(3300, 0.070), upper_arms=(3000, 0.045),
     calves=(3800, 0.050), flanks=(1800, 0.045), back=(4000, 0.035), forearms=(4000, 0.030),
 )  # fmt: skip
 USUAL = ("belly", "chest", "seat", "thighs", "upper_arms", "calves")
 FAT_FIRM = 900.0  # Pa, shear modulus of fat with its fine walls
 CHEST_SOFT = 500.0  # Pa, shear modulus of the fat and gland in front of the chest muscle; published values lie far apart, this is our own choice
 CHEST_MUSCLE = 0.010  # metres, how thick the muscle on the ribs is
-SOFTEST = 3.0  # times softer than the table; beyond that a suit or a bra would hold it
+SOFTEST = 1.7  # times softer than the table; beyond that a suit holds it
 
 
 def regions(shape, points, normal, segment):
@@ -52,6 +52,10 @@ def regions(shape, points, normal, segment):
     out["belly"] = trunk * ramp(up, 0.0, 0.10) * (1 - ramp(up, 0.40, 0.50)) * ramp(ahead, 0.45, 0.70)
     out["flanks"] = trunk * ramp(up, 0.10, 0.18) * (1 - ramp(up, 0.40, 0.50)) * ramp(np.abs(x), 0.06 * s, 0.10 * s) * (1 - ramp(ahead, 0.5, 0.75))
     out["chest"] = trunk * ramp(up, 0.50, 0.60) * (1 - ramp(up, 0.78, 0.90)) * ramp(ahead, 0.60, 0.80) * (1 - ramp(np.abs(x), 0.13 * s, 0.17 * s))
+    if shape.full:  # much soft tissue: all that lies in front of the ribs, wherever it hangs
+        far = trunk * ramp(shape.under_ribs(points), 0.022 * s, 0.040 * s) * (ahead > 0.7) * ramp(up, 0.32, 0.40) * (1 - ramp(up, 0.82, 0.92))
+        out["chest"] = np.maximum(out["chest"], shape.full * far)
+        out["belly"] = out["belly"] * (1 - shape.full * far)
     out["back"] = trunk * ramp(up, 0.3, 0.42) * (1 - ramp(up, 0.75, 0.88)) * (1 - ramp(ahead, 0.18, 0.36))
     low = (y - shape.low[1]) / s
     hip = trunk | np.isin(name, ["thigh_l", "thigh_r"])
@@ -70,8 +74,9 @@ class Layer:
     of, share               for every point of the skin: the points of this layer that carry it, and how much
     """
 
-    def __init__(self, character, use=USUAL, softer=None, apart=APART, seed=0, half=False):
-        """softer: {region: number}, 1 is usual for this body, 2 is twice as soft. half: only the left side, for training"""
+    def __init__(self, character, use=USUAL, softer=None, apart=APART, seed=0, half=False, shallow=False):
+        """softer: {region: number}, 1 is usual for this body, 2 is twice as soft. half: only the left side, for training.
+        shallow: a chest that is as firm as the table says and 45 mm deep at most, as in the first clips for the training"""
         s = self.shape = measure(character)
         dice = np.random.default_rng(seed)
         w = regions(s, s.points, s.normal, s.segment)
@@ -103,6 +108,10 @@ class Layer:
         mix = lambda v: np.einsum("nk,nk...->n...", q, v[f[k]])
         self.points, self.file_points, self.fat = mix(s.points), mix(s.file_points), mix(s.fat)
         self.normal = unit(mix(s.normal))
+        flat = np.ones(len(self.points))
+        if not shallow:
+            self.normal, flat = self.around()
+        self.root = mix(s.roots()) if s.full else None
         self.segment = s.segment[f[k, q.argmax(1)]]
         # up to twelve bones hang on the corners of a triangle; the four strongest stay
         B, W = s.bones[f[k]].reshape(len(k), -1), (s.weights[f[k]] * q[..., None]).reshape(len(k), -1)
@@ -113,13 +122,14 @@ class Layer:
         self.weights /= self.weights.sum(1, keepdims=True)
         self.region = regions(s, self.points, self.normal, self.segment)
         r = np.array([self.region[k] for k in use])
+        r = r * flat  # deep in a fold, where skin faces skin, it is held
         self.soft = r.max(0)
         part = r / np.maximum(r.sum(0), 1e-6)
         self.firm = np.exp(sum(part[i] * np.log(REGIONS[k][0]) for i, k in enumerate(use)))
         self.softer = np.exp(sum(part[i] * np.log((softer or {}).get(k, 1.0)) for i, k in enumerate(use)))
-        most = sum(part[i] * REGIONS[k][1] for i, k in enumerate(use)) * s.scale
+        most = sum(part[i] * (0.045 if shallow and k == "chest" else REGIONS[k][1]) for i, k in enumerate(use)) * s.scale
         self.deep(most)
-        self.own = 1 + self.region["chest"] * (self.deep_chest() - 1) if "chest" in use else np.ones(len(self.points))
+        self.own = 1 + self.region["chest"] * (self.deep_chest() - 1) if "chest" in use and not shallow else np.ones(len(self.points))
         self.softer = self.softer * self.own
         self.axes(character)
         near6 = np.c_[self.points, 0.02 * self.normal]
@@ -130,6 +140,17 @@ class Layer:
         d, i = cKDTree(near6).query(np.c_[s.points[skin], 0.02 * s.normal[skin]], 4)
         g = np.exp(-((d / (0.75 * apart)) ** 2)) + 1e-9
         self.skin, self.of, self.share = skin, i, g / g.sum(1, keepdims=True) * ramp(whole[skin], 0.03, 0.25)[:, None]
+
+    def around(self):
+        """the way out, evened over 15 mm: at the hem of a suit the skin makes a small step, and the way to the bone must not turn there.
+        And how flat the skin is: 0 where it faces itself, as between the thighs"""
+        n, many = self.normal, len(self.points)
+        d = cKDTree(self.points).sparse_distance_matrix(cKDTree(self.points), 0.028, output_type="coo_matrix")
+        i, j = np.r_[d.row, np.arange(many)], np.r_[d.col, np.arange(many)]
+        w = np.exp(-((np.r_[d.data, np.zeros(many)] / 0.014) ** 2))
+        mean = lambda w: np.stack([np.bincount(i, w * n[j, k], many) for k in range(3)], 1)
+        flat = np.linalg.norm(mean(w), axis=1) / np.bincount(i, w, many)
+        return unit(mean(w * ((n[i] * n[j]).sum(1) > -0.2))), ramp(flat, 0.35, 0.65)
 
     def deep(self, most):
         """how far it is to the bone, and which way"""
@@ -152,6 +173,11 @@ class Layer:
             (ribs | (far > most * 1.3))[:, None], -self.normal, inward / np.maximum(np.linalg.norm(inward, axis=1, keepdims=True), 1e-9)
         )
         inward = unit(inward - 0.6 * self.normal)
+        if s.full:
+            deep = s.full * trunk * ramp(self.region["chest"], 0, 0.1) * ramp(out, 0.012 * s.scale, 0.022 * s.scale)
+            to = self.root - self.points
+            far = far + deep * (np.linalg.norm(to, axis=1) - far)
+            inward = unit(inward * (1 - deep[:, None]) + unit(to) * deep[:, None])
         self.depth, self.far = np.clip(np.minimum(far, most), 0.006, None), far
         self.fat = np.minimum(self.fat, 0.6 * self.depth)
         self.inward = inward

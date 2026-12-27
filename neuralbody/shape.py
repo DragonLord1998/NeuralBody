@@ -3,6 +3,8 @@
 Everything here is in the common pose of the series (upright, facing +z, its left at +x, arms level), in metres."""
 
 import numpy as np
+from scipy.sparse import coo_matrix, diags
+from scipy.sparse.linalg import splu
 from scipy.spatial import cKDTree
 
 DENSITY = 985.0  # kg/m3 of a whole body with air in its lungs
@@ -151,6 +153,12 @@ class Shape:
             mid = near & (np.abs(self.points[:, 0]) < 0.035 * self.scale)
             front[k], back[k] = self.points[mid, 2].max(), self.points[mid, 2].min()
             wide[k] = np.abs(self.points[near, 0]).max()
+        # soft tissue on the chest is no part of the rib cage: a breastbone lies at most about 3 cm in front of the line from belly to throat
+        low, high = np.interp([0.38, 0.94], levels, front)
+        way = np.clip((levels - 0.38) / 0.56, 0, 1)
+        over = front - low - (high - low) * way - 4 * way * (1 - way) * 0.034 * self.scale
+        front -= over * ramp(over, 0.008 * self.scale, 0.020 * self.scale)
+        self.full = float(ramp(over.max(), 0.008 * self.scale, 0.020 * self.scale))  # 1: a chest with much soft tissue
         self.levels, self.front, self.back, self.wide = levels, front, back, wide
 
     def inside(self, up, side, deep):
@@ -180,14 +188,37 @@ class Shape:
         front, back = np.interp(up, self.levels, self.front), np.interp(up, self.levels, self.back)
         return up, breadth * most, back + fat + 0.030 * self.scale, front - fat - 0.007 * self.scale
 
-    def under_ribs(self, points):
-        """how far points of the trunk lie outside the rib cage"""
+    def under_ribs(self, points, place=False):
+        """how far points of the trunk lie outside the rib cage; place: also where they meet it on the way to the middle of the trunk"""
         up, half, back, front = self.cage()
         t = (points[:, 1] - self.low[1]) / (self.top[1] - self.low[1])
         b, z0, z1 = (np.interp(t, up[::-1], a[::-1]) for a in (half, back, front))
         x, z = points[:, 0] / b, (points[:, 2] - (z0 + z1) / 2) / ((z1 - z0) / 2)
         far = np.sqrt(x * x + z * z)
-        return np.hypot(points[:, 0], points[:, 2] - (z0 + z1) / 2) * (1 - 1 / np.maximum(far, 1e-6))
+        out = np.hypot(points[:, 0], points[:, 2] - (z0 + z1) / 2) * (1 - 1 / np.maximum(far, 1e-6))
+        if not place:
+            return out
+        middle = np.stack((0 * t, points[:, 1], (z0 + z1) / 2), 1)
+        return out, middle + (points - middle) / np.maximum(far, 1e-6)[:, None]
+
+    def roots(self):
+        """where on the ribs the soft tissue in front of them begins, for every point of the skin. At the edge that is straight behind the skin; in
+        between, the places are spread like a net that is held at this edge, so that the ways from the skin to them never cross, not even where
+        the tissue hangs over its own fold"""
+        if not hasattr(self, "_roots"):
+            trunk = np.isin(self.segment, [0, 1, 2])
+            out, place = self.under_ribs(self.points, place=True)
+            free = trunk & (out > 0.012 * self.scale) & (self.up > 0.32) & (self.up < 0.93) & (self.points[:, 2] > self.joint["chest"][2])
+            f, n = self.faces, len(self.points)
+            a, b = np.concatenate((f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]])).T
+            near = coo_matrix((np.ones(2 * len(a)), (np.r_[a, b], np.r_[b, a])), (n, n)).tocsr()
+            near.data[:] = 1
+            i, held = np.flatnonzero(free), np.flatnonzero(~free)
+            many = np.maximum(np.asarray(near.sum(1)).ravel(), 1)
+            L = diags(many[i] + 1e-6) - near[i][:, i]
+            place[i] = splu(L.tocsc()).solve(near[i][:, held] @ place[held] + 1e-6 * place[i])
+            self._roots = self.under_ribs(place, place=True)[1]
+        return self._roots
 
     def cores(self):
         """the bones as round bars: (part, from, to, thickness at both ends). Ribs are left out here, they breathe"""

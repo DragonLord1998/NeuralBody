@@ -30,7 +30,7 @@ def test_offset_and_values():
     go(b, movements.squats(c, 4.0), meanwhile=lambda b: big.append(np.linalg.norm(b.offset, axis=1).max()))
     assert b.offset.shape == (n, 3) and np.isfinite(b.offset).all()
     print(f"squats: the skin moves by up to {1000 * max(big):.1f} mm; the body works at {b.work:.2f} of its most; {b.report()}")
-    assert 0.004 < max(big) < 0.06 and 0.15 < b.work < 0.9
+    assert 0.004 < max(big) < 0.12 and 0.15 < b.work < 0.9
     assert set(b.values) == {"blood", "sweat", "wet", "cold"} and all(v.shape == (n,) for v in b.values.values())
     # points of the file that lie on each other stay together
     one = b.shape.one
