@@ -126,7 +126,7 @@ class Tissue:
     def __init__(self, character, use=USUAL, softer=None, weights=WEIGHTS, network=True, layer=None, firmer=1.0):
         self.layer = layer or Layer(character, use=use, softer=softer)
         self.net = Net(self.layer)
-        self.w = {k: v.astype(np.float32) for k, v in np.load(weights).items()}
+        self.w = {k: v.astype(np.float32) for k, v in (weights if isinstance(weights, dict) else np.load(weights)).items()}
         self.network = network
         self.hold = np.broadcast_to(np.asarray(firmer, float), (self.net.n,)) / self.layer.softer
         self.anchors = Anchors(self.layer, self.hold)
@@ -148,9 +148,9 @@ class Tissue:
         w = self.w
         self.a, self.b, self.c = (v.astype(np.float32) for v in springs(own, _tune(static, w)))
         self.size = self.c.mean(1, keepdims=True) / (1 - self.a - self.b).mean(1, keepdims=True)  # what 1 g moves it by
-        self.known = static @ w["static"] + w["start"]
         self.still = 0.0
         if self.network:
+            self.known = static @ w["static"] + w["start"]
             self.still = self.correct(np.zeros((self.net.n, SEEN), np.float32))
 
     def correct(self, seen):

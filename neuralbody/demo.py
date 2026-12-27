@@ -178,7 +178,7 @@ def main():
     d = record(nce.load(path), path)
     page = Path(__file__).with_name("demo.html").read_text(encoding="utf-8")
     out = Path(a.out).resolve()
-    out.write_text(page.replace("/*DATA*/null", json.dumps(d, separators=(",", ":"))), encoding="utf-8")
+    out.write_text(page.replace("/*DATA*/ null", json.dumps(d, separators=(",", ":"))), encoding="utf-8")
     print(f"{out} ({out.stat().st_size / 1e6:.1f} MB)")
     if not a.no_open:
         webbrowser.open(out.as_uri())

@@ -1,230 +1,485 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>NeuralBody: what happens under the skin</title>
-<style>
-  :root {
-    color-scheme: light;
-    --page: #f4f4f2; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666; --line: #e4e4e2;
-    --series-1: #257de0; --series-2: #f47230; --stage-0: #dfe3e6; --stage-1: #b9c1c7;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      color-scheme: dark;
-      --page: #111112; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c; --line: #303030;
-      --series-1: #338ced; --series-2: #e76624; --stage-0: #30363b; --stage-1: #1a1d20;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--page); color: var(--text-primary); font: 15px/1.45 system-ui, sans-serif; }
-  main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); gap: 16px; padding: 16px; max-width: 1500px; margin: 0 auto; min-height: 100vh; }
-  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: baseline; justify-content: space-between; }
-  h1 { font-size: 20px; margin: 0; font-weight: 650; }
-  header p { margin: 0; color: var(--text-secondary); }
-  .stage { position: relative; border-radius: 10px; overflow: hidden; min-height: 520px; background: linear-gradient(var(--stage-0), var(--stage-1)); }
-  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-  .bar { position: absolute; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .top { top: 12px; justify-content: space-between; }
-  .low { bottom: 12px; }
-  .set { display: flex; flex-wrap: wrap; gap: 2px; background: var(--surface-1); border-radius: 8px; padding: 3px; }
-  button { font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; padding: 5px 11px; cursor: pointer; }
-  button:hover { background: var(--line); }
-  button[aria-pressed='true'] { background: var(--text-primary); color: var(--surface-1); }
-  :focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
-  .key { background: var(--surface-1); border-radius: 8px; padding: 6px 10px; font-size: 13px; color: var(--text-secondary); max-width: 270px; }
-  .ramp { height: 8px; border-radius: 4px; margin: 5px 0 2px; }
-  .ends { display: flex; justify-content: space-between; }
-  .low input { flex: 1; min-width: 120px; accent-color: var(--text-primary); }
-  aside { display: grid; gap: 12px; align-content: start; }
-  section { background: var(--surface-1); border-radius: 10px; padding: 12px 14px; }
-  h2 { font-size: 14px; font-weight: 600; margin: 0 0 6px; display: flex; justify-content: space-between; gap: 12px; }
-  h2 span { font-weight: 400; color: var(--text-secondary); }
-  .now { font-variant-numeric: tabular-nums; color: var(--text-primary) !important; }
-  svg { display: block; width: 100%; height: 96px; overflow: visible; touch-action: none; }
-  svg text { font-size: 11px; fill: var(--text-secondary); }
-  .grid { stroke: var(--line); }
-  .curve { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-  .here { stroke: var(--text-secondary); }
-  .dot { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
-  .rows { display: grid; grid-template-columns: max-content 1fr 3em; gap: 5px 10px; align-items: center; font-size: 13px; }
-  .rows i { display: block; height: 12px; background: var(--series-2); border-radius: 0 4px 4px 0; min-width: 1px; }
-  .rows b { font-weight: 400; text-align: right; font-variant-numeric: tabular-nums; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-  td, th { text-align: right; padding: 3px 0 3px 8px; border-top: 1px solid var(--line); font-weight: 400; }
-  th { color: var(--text-secondary); }
-  td:first-child, th:first-child { text-align: left; padding-left: 0; }
-  summary { cursor: pointer; color: var(--text-secondary); }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } .stage { min-height: 70vh; } }
-</style>
-</head>
-<body>
-<main>
-  <header><h1>What happens under the skin</h1><p id="about"></p></header>
-  <div class="stage">
-    <canvas id="room" aria-label="The character, moving. Drag to turn, scroll to come closer."></canvas>
-    <div class="bar top">
-      <div class="set" id="views" role="group" aria-label="What to look at"></div>
-      <div class="set"><button id="layer" aria-pressed="true" title="With or without the soft tissue, the muscles and the breath on the skin">Body on the skin</button></div>
-    </div>
-    <div class="bar low">
-      <div class="key" id="key"></div>
-      <div class="set" id="chapters" role="group" aria-label="Chapters" style="flex-basis: 100%"></div>
-      <div class="set" style="flex: 1"><button id="play">Pause</button><input id="time" type="range" min="0" step="0.01" aria-label="Time" /></div>
-    </div>
-  </div>
-  <aside>
-    <section><h2>Hardest working muscles <span>part of their strength</span></h2><div class="rows" id="muscles"></div></section>
-    <div id="charts" style="display: grid; gap: 12px"></div>
-    <section><details><summary>The numbers as a table</summary><table id="table"></table></details></section>
-  </aside>
-</main>
-<script type="module">
-const D = /*DATA*/null;
-const kinds = { f4: Float32Array, u4: Uint32Array, i2: Int16Array, u2: Uint16Array, i1: Int8Array, u1: Uint8Array };
-const open = (p) => {
-  const s = atob(p.data);
-  const b = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
-  return new kinds[p.kind](b.buffer);
-};
-const $ = (id) => document.getElementById(id);
-const A = {};
-for (const [k, v] of Object.entries(D)) if (v && v.data) A[k] = open(v);
-const mix = { off: null, blood: null, sweat: null };
-for (const k in mix) mix[k] = { p: open(D[k].pattern), m: open(D[k].much), n: D[k].pattern.shape[0], size: D[k].pattern.shape[1] };
-const N = D.points.shape[0];
-const J = D.joint.shape[0];
-const M = D.muscles.length;
-const seconds = (D.frames - 1) / D.fps;
-$('about').textContent = `${D.about.height} m, ${D.about.weight} kg, ${D.about.points.toLocaleString('en')} points of skin, ${D.about.tissue.toLocaleString('en')} points of soft tissue. Everything is worked out from the movement alone.`;
-
-// ---- what happens at a moment ----
-const bones = new Float32Array(J * 12); // how each bone moves points of the file
-const common = new Float32Array(J * 12); // and points of the common pose
-function pose(t) {
-  const a = Math.min(Math.floor(t * D.fps), D.frames - 2);
-  const f = t * D.fps - a;
-  for (let j = 0; j < J; j++) {
-    const q = [0, 0, 0, 0];
-    let l = 0;
-    for (let k = 0; k < 4; k++) {
-      q[k] = A.turn[(a * J + j) * 4 + k] * (1 - f) + A.turn[((a + 1) * J + j) * 4 + k] * f;
-      l += q[k] * q[k];
-    }
-    const [x, y, z, w] = q.map((v) => v / Math.sqrt(l));
-    const R = [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)];
-    for (let r = 0; r < 3; r++) {
-      const at = A.place[(a * J + j) * 3 + r] * (1 - f) + A.place[((a + 1) * J + j) * 3 + r] * f;
-      let far = at;
-      let near = at;
-      for (let c = 0; c < 3; c++) {
-        let v = 0;
-        for (let k = 0; k < 3; k++) v += R[r * 3 + k] * A.made[j * 9 + k * 3 + c];
-        bones[j * 12 + r * 4 + c] = v;
-        common[j * 12 + r * 4 + c] = R[r * 3 + c];
-        far -= v * A.joints[j * 3 + c];
-        near -= R[r * 3 + c] * A.joint[j * 3 + c];
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NeuralBody: what happens under the skin</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --page: #f4f4f2;
+        --surface-1: #ffffff;
+        --text-primary: #191919;
+        --text-secondary: #666666;
+        --line: #e4e4e2;
+        --series-1: #257de0;
+        --series-2: #f47230;
+        --stage-0: #dfe3e6;
+        --stage-1: #b9c1c7;
       }
-      bones[j * 12 + r * 4 + 3] = far;
-      common[j * 12 + r * 4 + 3] = near;
-    }
-  }
-}
-function unmix(m, t, out) {
-  const a = Math.min(Math.floor(t * D.fps), D.frames - 2);
-  const f = t * D.fps - a;
-  out.fill(0);
-  for (let k = 0; k < m.n; k++) {
-    const w = m.m[a * m.n + k] * (1 - f) + m.m[(a + 1) * m.n + k] * f;
-    if (Math.abs(w) * 127 < 2e-5) continue;
-    const from = k * m.size;
-    for (let i = 0; i < m.size; i++) out[i] += w * m.p[from + i];
-  }
-  return out;
-}
-/** points hung on bones */
-function hang(points, off, of, by, m, out) {
-  for (let i = 0; i < points.length / 3; i++) {
-    const x = points[i * 3] + (off ? off[i * 3] : 0);
-    const y = points[i * 3 + 1] + (off ? off[i * 3 + 1] : 0);
-    const z = points[i * 3 + 2] + (off ? off[i * 3 + 2] : 0);
-    let a = 0, b = 0, c = 0;
-    for (let k = i * 4; k < i * 4 + 4; k++) {
-      const w = by[k] / 65535;
-      if (!w) continue;
-      const o = of[k] * 12;
-      a += w * (m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3]);
-      b += w * (m[o + 4] * x + m[o + 5] * y + m[o + 6] * z + m[o + 7]);
-      c += w * (m[o + 8] * x + m[o + 9] * y + m[o + 10] * z + m[o + 11]);
-    }
-    out[i * 3] = a;
-    out[i * 3 + 1] = b;
-    out[i * 3 + 2] = c;
-  }
-}
-function normals(p, f, out) {
-  out.fill(0);
-  for (let i = 0; i < f.length; i += 3) {
-    const a = f[i] * 3, b = f[i + 1] * 3, c = f[i + 2] * 3;
-    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
-    const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
-    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-    for (const k of [a, b, c]) { out[k] += x; out[k + 1] += y; out[k + 2] += z; }
-  }
-}
-/** a round tube along some places: middle, thickness and colour of every ring */
-function tube(to, rings, sides, middle, thick, colour) {
-  const first = to.n;
-  let side = null;
-  for (let r = 0; r < rings; r++) {
-    const a = middle(Math.max(r - 1, 0)), b = middle(Math.min(r + 1, rings - 1)), o = middle(r);
-    let w = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const l = Math.hypot(...w) || 1;
-    w = w.map((v) => v / l);
-    const s = side || (Math.abs(w[1]) > 0.8 ? [1, 0, 0] : [0, 1, 0]);
-    const d = s[0] * w[0] + s[1] * w[1] + s[2] * w[2];
-    let u = [s[0] - d * w[0], s[1] - d * w[1], s[2] - d * w[2]];
-    const m = Math.hypot(...u) || 1;
-    u = side = u.map((v) => v / m);
-    const v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]];
-    const T = thick(r);
-    for (let q = 0; q < sides; q++) {
-      const c = Math.cos((q * 2 * Math.PI) / sides), e = Math.sin((q * 2 * Math.PI) / sides);
-      for (let k = 0; k < 3; k++) {
-        to.p[to.n * 3 + k] = o[k] + T * (c * u[k] + e * v[k]);
-        to.c[to.n * 3 + k] = colour[k];
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --page: #111112;
+          --surface-1: #191919;
+          --text-primary: #efefef;
+          --text-secondary: #9c9c9c;
+          --line: #303030;
+          --series-1: #338ced;
+          --series-2: #e76624;
+          --stage-0: #30363b;
+          --stage-1: #1a1d20;
+        }
       }
-      to.n++;
-    }
-  }
-  if (to.done) return;
-  for (let r = 0; r < rings - 1; r++)
-    for (let q = 0; q < sides; q++) {
-      const a = first + r * sides + q, b = first + r * sides + ((q + 1) % sides);
-      to.f.push(a, b, b + sides, a, b + sides, a + sides);
-    }
-}
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--text-primary);
+        font:
+          15px/1.45 system-ui,
+          sans-serif;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+        gap: 16px;
+        padding: 16px;
+        max-width: 1500px;
+        margin: 0 auto;
+        min-height: 100vh;
+      }
+      header {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 24px;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+        font-weight: 650;
+      }
+      header p {
+        margin: 0;
+        color: var(--text-secondary);
+      }
+      .stage {
+        position: relative;
+        border-radius: 10px;
+        overflow: hidden;
+        min-height: 520px;
+        background: linear-gradient(var(--stage-0), var(--stage-1));
+      }
+      .stage canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        cursor: grab;
+      }
+      .bar {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+      .top {
+        top: 12px;
+        justify-content: space-between;
+      }
+      .low {
+        bottom: 12px;
+      }
+      .set {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px;
+        background: var(--surface-1);
+        border-radius: 8px;
+        padding: 3px;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        border-radius: 6px;
+        padding: 5px 11px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--line);
+      }
+      button[aria-pressed='true'] {
+        background: var(--text-primary);
+        color: var(--surface-1);
+      }
+      :focus-visible {
+        outline: 2px solid var(--series-1);
+        outline-offset: 2px;
+      }
+      .key {
+        background: var(--surface-1);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 13px;
+        color: var(--text-secondary);
+        max-width: 270px;
+      }
+      .ramp {
+        height: 8px;
+        border-radius: 4px;
+        margin: 5px 0 2px;
+      }
+      .ends {
+        display: flex;
+        justify-content: space-between;
+      }
+      .low input {
+        flex: 1;
+        min-width: 120px;
+        accent-color: var(--text-primary);
+      }
+      aside {
+        display: grid;
+        gap: 12px;
+        align-content: start;
+      }
+      section {
+        background: var(--surface-1);
+        border-radius: 10px;
+        padding: 12px 14px;
+      }
+      h2 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0 0 6px;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      h2 span {
+        font-weight: 400;
+        color: var(--text-secondary);
+      }
+      .now {
+        font-variant-numeric: tabular-nums;
+        color: var(--text-primary) !important;
+      }
+      svg {
+        display: block;
+        width: 100%;
+        height: 96px;
+        overflow: visible;
+        touch-action: none;
+      }
+      svg text {
+        font-size: 11px;
+        fill: var(--text-secondary);
+      }
+      .grid {
+        stroke: var(--line);
+      }
+      .curve {
+        fill: none;
+        stroke: var(--series-1);
+        stroke-width: 2;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+      .here {
+        stroke: var(--text-secondary);
+      }
+      .dot {
+        fill: var(--series-1);
+        stroke: var(--surface-1);
+        stroke-width: 2;
+      }
+      .rows {
+        display: grid;
+        grid-template-columns: max-content 1fr 3em;
+        gap: 5px 10px;
+        align-items: center;
+        font-size: 13px;
+      }
+      .rows i {
+        display: block;
+        height: 12px;
+        background: var(--series-2);
+        border-radius: 0 4px 4px 0;
+        min-width: 1px;
+      }
+      .rows b {
+        font-weight: 400;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+      td,
+      th {
+        text-align: right;
+        padding: 3px 0 3px 8px;
+        border-top: 1px solid var(--line);
+        font-weight: 400;
+      }
+      th {
+        color: var(--text-secondary);
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+        padding-left: 0;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--text-secondary);
+      }
+      @media (max-width: 900px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+        .stage {
+          min-height: 70vh;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>What happens under the skin</h1>
+        <p id="about"></p>
+      </header>
+      <div class="stage">
+        <canvas id="room" aria-label="The character, moving. Drag to turn, scroll to come closer."></canvas>
+        <div class="bar top">
+          <div class="set" id="views" role="group" aria-label="What to look at"></div>
+          <div class="set">
+            <button id="layer" aria-pressed="true" title="With or without the soft tissue, the muscles and the breath on the skin">
+              Body on the skin
+            </button>
+          </div>
+        </div>
+        <div class="bar low">
+          <div class="key" id="key"></div>
+          <div class="set" id="chapters" role="group" aria-label="Chapters" style="flex-basis: 100%"></div>
+          <div class="set" style="flex: 1">
+            <button id="play">Pause</button><input id="time" type="range" min="0" step="0.01" aria-label="Time" />
+          </div>
+        </div>
+      </div>
+      <aside>
+        <section>
+          <h2>Hardest working muscles <span>part of their strength</span></h2>
+          <div class="rows" id="muscles"></div>
+        </section>
+        <div id="charts" style="display: grid; gap: 12px"></div>
+        <section>
+          <details>
+            <summary>The numbers as a table</summary>
+            <table id="table"></table>
+          </details>
+        </section>
+      </aside>
+    </main>
+    <script type="module">
+      const D = /*DATA*/ null;
+      const kinds = { f4: Float32Array, u4: Uint32Array, i2: Int16Array, u2: Uint16Array, i1: Int8Array, u1: Uint8Array };
+      const open = (p) => {
+        const s = atob(p.data);
+        const b = new Uint8Array(s.length);
+        for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+        return new kinds[p.kind](b.buffer);
+      };
+      const $ = (id) => document.getElementById(id);
+      const A = {};
+      for (const [k, v] of Object.entries(D)) if (v && v.data) A[k] = open(v);
+      const mix = { off: null, blood: null, sweat: null };
+      for (const k in mix) mix[k] = { p: open(D[k].pattern), m: open(D[k].much), n: D[k].pattern.shape[0], size: D[k].pattern.shape[1] };
+      const N = D.points.shape[0];
+      const J = D.joint.shape[0];
+      const M = D.muscles.length;
+      const seconds = (D.frames - 1) / D.fps;
+      $('about').textContent =
+        `${D.about.height} m, ${D.about.weight} kg, ${D.about.points.toLocaleString('en')} points of skin, ${D.about.tissue.toLocaleString('en')} points of soft tissue. Everything is worked out from the movement alone.`;
 
-// ---- drawing ----
-const canvas = $('room');
-const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true });
-if (!gl) canvas.replaceWith('This page needs WebGL 2.');
-const program = (() => {
-  const make = (kind, code) => {
-    const s = gl.createShader(kind);
-    gl.shaderSource(s, code);
-    gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-    return s;
-  };
-  const p = gl.createProgram();
-  gl.attachShader(p, make(gl.VERTEX_SHADER, `#version 300 es
+      // ---- what happens at a moment ----
+      const bones = new Float32Array(J * 12); // how each bone moves points of the file
+      const common = new Float32Array(J * 12); // and points of the common pose
+      function pose(t) {
+        const a = Math.min(Math.floor(t * D.fps), D.frames - 2);
+        const f = t * D.fps - a;
+        for (let j = 0; j < J; j++) {
+          const q = [0, 0, 0, 0];
+          let l = 0;
+          for (let k = 0; k < 4; k++) {
+            q[k] = A.turn[(a * J + j) * 4 + k] * (1 - f) + A.turn[((a + 1) * J + j) * 4 + k] * f;
+            l += q[k] * q[k];
+          }
+          const [x, y, z, w] = q.map((v) => v / Math.sqrt(l));
+          const R = [
+            1 - 2 * (y * y + z * z),
+            2 * (x * y - z * w),
+            2 * (x * z + y * w),
+            2 * (x * y + z * w),
+            1 - 2 * (x * x + z * z),
+            2 * (y * z - x * w),
+            2 * (x * z - y * w),
+            2 * (y * z + x * w),
+            1 - 2 * (x * x + y * y),
+          ];
+          for (let r = 0; r < 3; r++) {
+            const at = A.place[(a * J + j) * 3 + r] * (1 - f) + A.place[((a + 1) * J + j) * 3 + r] * f;
+            let far = at;
+            let near = at;
+            for (let c = 0; c < 3; c++) {
+              let v = 0;
+              for (let k = 0; k < 3; k++) v += R[r * 3 + k] * A.made[j * 9 + k * 3 + c];
+              bones[j * 12 + r * 4 + c] = v;
+              common[j * 12 + r * 4 + c] = R[r * 3 + c];
+              far -= v * A.joints[j * 3 + c];
+              near -= R[r * 3 + c] * A.joint[j * 3 + c];
+            }
+            bones[j * 12 + r * 4 + 3] = far;
+            common[j * 12 + r * 4 + 3] = near;
+          }
+        }
+      }
+      function unmix(m, t, out) {
+        const a = Math.min(Math.floor(t * D.fps), D.frames - 2);
+        const f = t * D.fps - a;
+        out.fill(0);
+        for (let k = 0; k < m.n; k++) {
+          const w = m.m[a * m.n + k] * (1 - f) + m.m[(a + 1) * m.n + k] * f;
+          if (Math.abs(w) * 127 < 2e-5) continue;
+          const from = k * m.size;
+          for (let i = 0; i < m.size; i++) out[i] += w * m.p[from + i];
+        }
+        return out;
+      }
+      /** points hung on bones */
+      function hang(points, off, of, by, m, out) {
+        for (let i = 0; i < points.length / 3; i++) {
+          const x = points[i * 3] + (off ? off[i * 3] : 0);
+          const y = points[i * 3 + 1] + (off ? off[i * 3 + 1] : 0);
+          const z = points[i * 3 + 2] + (off ? off[i * 3 + 2] : 0);
+          let a = 0,
+            b = 0,
+            c = 0;
+          for (let k = i * 4; k < i * 4 + 4; k++) {
+            const w = by[k] / 65535;
+            if (!w) continue;
+            const o = of[k] * 12;
+            a += w * (m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3]);
+            b += w * (m[o + 4] * x + m[o + 5] * y + m[o + 6] * z + m[o + 7]);
+            c += w * (m[o + 8] * x + m[o + 9] * y + m[o + 10] * z + m[o + 11]);
+          }
+          out[i * 3] = a;
+          out[i * 3 + 1] = b;
+          out[i * 3 + 2] = c;
+        }
+      }
+      function normals(p, f, out) {
+        out.fill(0);
+        for (let i = 0; i < f.length; i += 3) {
+          const a = f[i] * 3,
+            b = f[i + 1] * 3,
+            c = f[i + 2] * 3;
+          const ux = p[b] - p[a],
+            uy = p[b + 1] - p[a + 1],
+            uz = p[b + 2] - p[a + 2];
+          const vx = p[c] - p[a],
+            vy = p[c + 1] - p[a + 1],
+            vz = p[c + 2] - p[a + 2];
+          const x = uy * vz - uz * vy,
+            y = uz * vx - ux * vz,
+            z = ux * vy - uy * vx;
+          for (const k of [a, b, c]) {
+            out[k] += x;
+            out[k + 1] += y;
+            out[k + 2] += z;
+          }
+        }
+      }
+      /** a round tube along some places: middle, thickness and colour of every ring */
+      function tube(to, rings, sides, middle, thick, colour) {
+        const first = to.n;
+        let side = null;
+        for (let r = 0; r < rings; r++) {
+          const a = middle(Math.max(r - 1, 0)),
+            b = middle(Math.min(r + 1, rings - 1)),
+            o = middle(r);
+          let w = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+          const l = Math.hypot(...w) || 1;
+          w = w.map((v) => v / l);
+          const s = side || (Math.abs(w[1]) > 0.8 ? [1, 0, 0] : [0, 1, 0]);
+          const d = s[0] * w[0] + s[1] * w[1] + s[2] * w[2];
+          let u = [s[0] - d * w[0], s[1] - d * w[1], s[2] - d * w[2]];
+          const m = Math.hypot(...u) || 1;
+          u = side = u.map((v) => v / m);
+          const v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]];
+          const T = thick(r);
+          for (let q = 0; q < sides; q++) {
+            const c = Math.cos((q * 2 * Math.PI) / sides),
+              e = Math.sin((q * 2 * Math.PI) / sides);
+            for (let k = 0; k < 3; k++) {
+              to.p[to.n * 3 + k] = o[k] + T * (c * u[k] + e * v[k]);
+              to.c[to.n * 3 + k] = colour[k];
+            }
+            to.n++;
+          }
+        }
+        if (to.done) return;
+        for (let r = 0; r < rings - 1; r++)
+          for (let q = 0; q < sides; q++) {
+            const a = first + r * sides + q,
+              b = first + r * sides + ((q + 1) % sides);
+            to.f.push(a, b, b + sides, a, b + sides, a + sides);
+          }
+      }
+
+      // ---- drawing ----
+      const canvas = $('room');
+      const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true });
+      if (!gl) canvas.replaceWith('This page needs WebGL 2.');
+      const program = (() => {
+        const make = (kind, code) => {
+          const s = gl.createShader(kind);
+          gl.shaderSource(s, code);
+          gl.compileShader(s);
+          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+          return s;
+        };
+        const p = gl.createProgram();
+        gl.attachShader(
+          p,
+          make(
+            gl.VERTEX_SHADER,
+            `#version 300 es
     layout(location=0) in vec3 at; layout(location=1) in vec3 out_; layout(location=2) in vec4 colour;
     uniform mat4 view; out vec3 p, n; out vec4 c;
-    void main() { p = at; n = out_; c = colour; gl_Position = view * vec4(at, 1.0); }`));
-  gl.attachShader(p, make(gl.FRAGMENT_SHADER, `#version 300 es
+    void main() { p = at; n = out_; c = colour; gl_Position = view * vec4(at, 1.0); }`,
+          ),
+        );
+        gl.attachShader(
+          p,
+          make(
+            gl.FRAGMENT_SHADER,
+            `#version 300 es
     precision highp float; in vec3 p, n; in vec4 c; uniform vec3 eye; uniform float ghost, plain; out vec4 o;
     void main() {
       vec3 N = normalize(n), E = normalize(eye - p), L = normalize(vec3(0.5, 0.9, 0.75)), B = normalize(vec3(-0.8, 0.3, -0.6));
@@ -238,303 +493,479 @@ const program = (() => {
       vec3 q = c.rgb * light + shine;
       q = pow(q / (1.0 + 0.35 * q), vec3(1.0 / 2.2));
       if (ghost > 0.0) { float a = 0.05 + 0.75 * pow(1.0 - max(dot(N, E), 0.0), 2.2); o = vec4(q * a, a) * ghost; } else o = vec4(q, 1.0);
-    }`));
-  gl.linkProgram(p);
-  return p;
-})();
-const U = Object.fromEntries(['view', 'eye', 'ghost', 'plain'].map((k) => [k, gl.getUniformLocation(program, k)]));
-class Shape {
-  constructor(n, faces) {
-    this.p = new Float32Array(n * 3);
-    this.n = new Float32Array(n * 3);
-    this.c = new Float32Array(n * 4);
-    this.f = faces;
-    this.a = gl.createVertexArray();
-    gl.bindVertexArray(this.a);
-    this.b = [3, 3, 4].map((wide, i) => {
-      const b = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, wide, gl.FLOAT, false, 0, 0);
-      return b;
-    });
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, faces, gl.STATIC_DRAW);
-    gl.bindVertexArray(null);
-  }
-  send() {
-    normals(this.p, this.f, this.n);
-    [this.p, this.n, this.c].forEach((v, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, this.b[i]); gl.bufferData(gl.ARRAY_BUFFER, v, gl.DYNAMIC_DRAW); });
-  }
-  draw() { gl.bindVertexArray(this.a); gl.drawElements(gl.TRIANGLES, this.f.length, gl.UNSIGNED_INT, 0); }
-}
-const skin = new Shape(N, A.faces);
-const linear = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
-const between = (list, t) => {
-  const x = Math.min(Math.max(t, 0), 1) * (list.length - 1), i = Math.min(Math.floor(x), list.length - 2);
-  return list[i].map((v, k) => v + (x - i) * (list[i + 1][k] - v));
-};
-const TENSE = ['#e9d9cf', '#eda27b', '#e0602c', '#a8330f'].map(linear);
-const BLOOD = ['#1757ac', '#84b9f3', '#efefef', '#f0a3a0', '#dc3c3d'].map(linear);
-const SWEAT = ['#efefef', '#84b9f3', '#257de0', '#0e3d7e'].map(linear);
+    }`,
+          ),
+        );
+        gl.linkProgram(p);
+        return p;
+      })();
+      const U = Object.fromEntries(['view', 'eye', 'ghost', 'plain'].map((k) => [k, gl.getUniformLocation(program, k)]));
+      class Shape {
+        constructor(n, faces) {
+          this.p = new Float32Array(n * 3);
+          this.n = new Float32Array(n * 3);
+          this.c = new Float32Array(n * 4);
+          this.f = faces;
+          this.a = gl.createVertexArray();
+          gl.bindVertexArray(this.a);
+          this.b = [3, 3, 4].map((wide, i) => {
+            const b = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, b);
+            gl.enableVertexAttribArray(i);
+            gl.vertexAttribPointer(i, wide, gl.FLOAT, false, 0, 0);
+            return b;
+          });
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, faces, gl.STATIC_DRAW);
+          gl.bindVertexArray(null);
+        }
+        send() {
+          normals(this.p, this.f, this.n);
+          [this.p, this.n, this.c].forEach((v, i) => {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.b[i]);
+            gl.bufferData(gl.ARRAY_BUFFER, v, gl.DYNAMIC_DRAW);
+          });
+        }
+        draw() {
+          gl.bindVertexArray(this.a);
+          gl.drawElements(gl.TRIANGLES, this.f.length, gl.UNSIGNED_INT, 0);
+        }
+      }
+      const skin = new Shape(N, A.faces);
+      const linear = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
+      const between = (list, t) => {
+        const x = Math.min(Math.max(t, 0), 1) * (list.length - 1),
+          i = Math.min(Math.floor(x), list.length - 2);
+        return list[i].map((v, k) => v + (x - i) * (list[i + 1][k] - v));
+      };
+      const TENSE = ['#e9d9cf', '#eda27b', '#e0602c', '#a8330f'].map(linear);
+      const BLOOD = ['#1757ac', '#84b9f3', '#efefef', '#f0a3a0', '#dc3c3d'].map(linear);
+      const SWEAT = ['#efefef', '#84b9f3', '#257de0', '#0e3d7e'].map(linear);
+      const steps = (list) => new Float32Array(Array.from({ length: 256 }, (_, i) => between(list, i / 255).map((v) => 0.6 * v)).flat());
+      const BLOODS = steps(BLOOD),
+        SWEATS = steps(SWEAT);
 
-const off = new Float32Array(N * 3), blood = new Float32Array(N), sweat = new Float32Array(N);
-const meat = { p: null, c: null, f: [], n: 0 };
-const RINGS = 11, SIDES = 9;
-meat.p = new Float32Array(M * RINGS * SIDES * 3);
-meat.c = new Float32Array(M * RINGS * SIDES * 3);
-function muscles(t) {
-  const x = Math.min((t * D.fps) / 2, D.holds.shape[0] - 1.001), a = Math.floor(x), f = x - a, H = D.holds.shape[1];
-  const g = Math.min(Math.round(t * D.fps), D.frames - 1);
-  meat.n = 0;
-  for (let m = 0; m < M; m++) {
-    const s = A.start[m], n = A.start[m + 1] - s, P = [], at = [0];
-    for (let i = 0; i < n; i++) {
-      P.push([0, 1, 2].map((k) => (A.holds[(a * H + s + i) * 3 + k] * (1 - f) + A.holds[((a + 1) * H + s + i) * 3 + k] * f) / 8000));
-      if (i) at.push(at[i - 1] + Math.hypot(...P[i].map((v, k) => v - P[i - 1][k])));
-    }
-    const whole = at[n - 1], long = (A.long[a * M + m] * (1 - f) + A.long[(a + 1) * M + m] * f) / 1e4;
-    const middle = 0.5 * (A.meat[m * 2] + A.meat[m * 2 + 1]) * whole;
-    const place = (r) => {
-      const d = Math.min(Math.max(middle + (r / (RINGS - 1) - 0.5) * long, 0), whole);
-      let i = 1;
-      while (i < n - 1 && at[i] < d) i++;
-      const u = (d - at[i - 1]) / Math.max(at[i] - at[i - 1], 1e-9);
-      return P[i].map((v, k) => P[i - 1][k] + u * (v - P[i - 1][k]));
-    };
-    const ring = Array.from({ length: RINGS }, (_, r) => place(r));
-    const thick = Math.sqrt((1.5 * A.volume[m] * 1e-6) / (Math.PI * long)); // a spindle of constant volume
-    tube(meat, RINGS, SIDES, (r) => ring[r], (r) => thick * Math.sqrt(Math.max(1 - (2 * (r / (RINGS - 1)) - 1) ** 2, 0.004)), between(TENSE, A.active[g * M + m] / 255));
-  }
-  meat.done = true;
-}
-muscles(0);
-const flesh = new Shape(M * RINGS * SIDES, new Uint32Array(meat.f));
-const paint = (s, c, wet) => { for (let i = 0; i < s.c.length / 4; i++) { for (let k = 0; k < 3; k++) s.c[i * 4 + k] = c.length === 3 ? c[k] : c[i * 3 + k]; s.c[i * 4 + 3] = wet; } };
+      const off = new Float32Array(N * 3),
+        blood = new Float32Array(N),
+        sweat = new Float32Array(N);
+      const meat = { p: null, c: null, f: [], n: 0 };
+      const RINGS = 11,
+        SIDES = 9;
+      meat.p = new Float32Array(M * RINGS * SIDES * 3);
+      meat.c = new Float32Array(M * RINGS * SIDES * 3);
+      function muscles(t) {
+        const x = Math.min((t * D.fps) / 2, D.holds.shape[0] - 1.001),
+          a = Math.floor(x),
+          f = x - a,
+          H = D.holds.shape[1];
+        const g = Math.min(Math.round(t * D.fps), D.frames - 1);
+        meat.n = 0;
+        for (let m = 0; m < M; m++) {
+          const s = A.start[m],
+            n = A.start[m + 1] - s,
+            P = [],
+            at = [0];
+          for (let i = 0; i < n; i++) {
+            P.push([0, 1, 2].map((k) => (A.holds[(a * H + s + i) * 3 + k] * (1 - f) + A.holds[((a + 1) * H + s + i) * 3 + k] * f) / 8000));
+            if (i) at.push(at[i - 1] + Math.hypot(...P[i].map((v, k) => v - P[i - 1][k])));
+          }
+          const whole = at[n - 1],
+            long = (A.long[a * M + m] * (1 - f) + A.long[(a + 1) * M + m] * f) / 1e4;
+          const middle = 0.5 * (A.meat[m * 2] + A.meat[m * 2 + 1]) * whole;
+          const place = (r) => {
+            const d = Math.min(Math.max(middle + (r / (RINGS - 1) - 0.5) * long, 0), whole);
+            let i = 1;
+            while (i < n - 1 && at[i] < d) i++;
+            const u = (d - at[i - 1]) / Math.max(at[i] - at[i - 1], 1e-9);
+            return P[i].map((v, k) => P[i - 1][k] + u * (v - P[i - 1][k]));
+          };
+          const ring = Array.from({ length: RINGS }, (_, r) => place(r));
+          const thick = Math.sqrt((1.5 * A.volume[m] * 1e-6) / (Math.PI * long)); // a spindle of constant volume
+          tube(
+            meat,
+            RINGS,
+            SIDES,
+            (r) => ring[r],
+            (r) => thick * Math.sqrt(Math.max(1 - (2 * (r / (RINGS - 1)) - 1) ** 2, 0.004)),
+            between(TENSE, A.active[g * M + m] / 255),
+          );
+        }
+        meat.done = true;
+      }
+      muscles(0);
+      const flesh = new Shape(M * RINGS * SIDES, new Uint32Array(meat.f));
+      const paint = (s, c, wet) => {
+        for (let i = 0; i < s.c.length / 4; i++) {
+          for (let k = 0; k < 3; k++) s.c[i * 4 + k] = c.length === 3 ? c[k] : c[i * 3 + k];
+          s.c[i * 4 + 3] = wet;
+        }
+      };
 
-// the chest: ribs, lungs and diaphragm for some fillings; between them it is a straight line
-const RIB = 25;
-const chest = {};
-for (const k of ['ribs', 'lungs', 'dome']) chest[k] = { now: new Float32Array(D[k].shape[1] * 3), out: new Float32Array(D[k].shape[1] * 3) };
-const lungs = new Shape(D.lungs.shape[1], A.lung_faces), dome = new Shape(D.dome.shape[1], A.dome_faces);
-paint(lungs, linear('#7fb2d8'), 0.25);
-paint(dome, linear('#c96a4a'), 0.1);
-const bone = { p: new Float32Array(24 * 13 * 6 * 3), c: new Float32Array(24 * 13 * 6 * 3), f: [], n: 0 };
-function breathe(t) {
-  const a = Math.min(Math.floor(t * D.fps), D.frames - 2), f = t * D.fps - a, air = A.air[a] * (1 - f) + A.air[a + 1] * f;
-  let i = 0;
-  while (i < A.fill.length - 2 && A.fill[i + 1] < air) i++;
-  const u = Math.min(Math.max((air - A.fill[i]) / (A.fill[i + 1] - A.fill[i]), 0), 1);
-  for (const [k, c] of Object.entries(chest)) {
-    const n = c.now.length;
-    for (let q = 0; q < n; q++) c.now[q] = A[k][i * n + q] * (1 - u) + A[k][(i + 1) * n + q] * u;
-    hang(c.now, null, A[`${k}_bones`], A[`${k}_weights`], common, c.out);
-  }
-  lungs.p.set(chest.lungs.out);
-  dome.p.set(chest.dome.out);
-  bone.n = 0;
-  for (let r = 0; r < 24; r++) tube(bone, 13, 6, (q) => Array.from(chest.ribs.out.subarray((r * RIB + q * 2) * 3, (r * RIB + q * 2) * 3 + 3)), () => 0.0042, [0.78, 0.72, 0.6]);
-  bone.done = true;
-}
-pose(0);
-breathe(0);
-const ribs = new Shape(24 * 13 * 6, new Uint32Array(bone.f));
-const floor = (() => {
-  const n = 48, f = [], s = new Shape(n + 1, new Uint32Array(Array.from({ length: n }, (_, i) => [0, 1 + ((i + 1) % n), 1 + i]).flat()));
-  s.c.set([0, 0, 0, 0.32]);
-  for (let i = 0; i < n; i++) s.p.set([0.75 * Math.cos((i / n) * 2 * Math.PI), 0.0005, 0.75 * Math.sin((i / n) * 2 * Math.PI)], (i + 1) * 3);
-  s.send();
-  return s;
-})();
+      // the chest: ribs, lungs and diaphragm for some fillings; between them it is a straight line
+      const RIB = 25;
+      const chest = {};
+      for (const k of ['ribs', 'lungs', 'dome']) chest[k] = { now: new Float32Array(D[k].shape[1] * 3), out: new Float32Array(D[k].shape[1] * 3) };
+      const lungs = new Shape(D.lungs.shape[1], A.lung_faces),
+        dome = new Shape(D.dome.shape[1], A.dome_faces);
+      paint(lungs, linear('#7fb2d8'), 0.25);
+      paint(dome, linear('#c96a4a'), 0.1);
+      const bone = { p: new Float32Array(24 * 13 * 6 * 3), c: new Float32Array(24 * 13 * 6 * 3), f: [], n: 0 };
+      function breathe(t) {
+        const a = Math.min(Math.floor(t * D.fps), D.frames - 2),
+          f = t * D.fps - a,
+          air = A.air[a] * (1 - f) + A.air[a + 1] * f;
+        let i = 0;
+        while (i < A.fill.length - 2 && A.fill[i + 1] < air) i++;
+        const u = Math.min(Math.max((air - A.fill[i]) / (A.fill[i + 1] - A.fill[i]), 0), 1);
+        for (const [k, c] of Object.entries(chest)) {
+          const n = c.now.length;
+          for (let q = 0; q < n; q++) c.now[q] = A[k][i * n + q] * (1 - u) + A[k][(i + 1) * n + q] * u;
+          hang(c.now, null, A[`${k}_bones`], A[`${k}_weights`], common, c.out);
+        }
+        lungs.p.set(chest.lungs.out);
+        dome.p.set(chest.dome.out);
+        bone.n = 0;
+        for (let r = 0; r < 24; r++)
+          tube(
+            bone,
+            13,
+            6,
+            (q) => Array.from(chest.ribs.out.subarray((r * RIB + q * 2) * 3, (r * RIB + q * 2) * 3 + 3)),
+            () => 0.0042,
+            [0.78, 0.72, 0.6],
+          );
+        bone.done = true;
+      }
+      pose(0);
+      breathe(0);
+      const ribs = new Shape(24 * 13 * 6, new Uint32Array(bone.f));
+      const floor = (() => {
+        const n = 48,
+          f = [],
+          s = new Shape(n + 1, new Uint32Array(Array.from({ length: n }, (_, i) => [0, 1 + ((i + 1) % n), 1 + i]).flat()));
+        s.c.set([0, 0, 0, 0.32]);
+        for (let i = 0; i < n; i++) s.p.set([0.75 * Math.cos((i / n) * 2 * Math.PI), 0.0005, 0.75 * Math.sin((i / n) * 2 * Math.PI)], (i + 1) * 3);
+        s.send();
+        return s;
+      })();
 
-// ---- views ----
-const VIEWS = {
-  Dressed: ['The skin flushes, shines with sweat, moves over muscles and swings with the soft tissue.'],
-  Muscles: ['How tense each muscle is', TENSE, 'slack', 'as hard as it can'],
-  Breath: ['Ribs, lungs and diaphragm. The lungs hold exactly the air that went in.'],
-  Blood: ['Blood in the bare skin', BLOOD, 'pale', 'at rest', 'flushed'],
-  Sweat: ['Sweat on the bare skin', SWEAT, 'dry', 'drops run'],
-};
-let view = 'Dressed', layer = true, playing = true, time = 0;
-const asked = new URLSearchParams(location.hash.slice(1));
-const css = (c) => `rgb(${c.map((v) => Math.round(255 * v ** (1 / 2.2))).join(' ')})`;
-function choose(v) {
-  view = v;
-  for (const b of $('views').children) b.setAttribute('aria-pressed', b.textContent === v);
-  const [title, colours, ...ends] = VIEWS[v];
-  $('key').textContent = title;
-  if (colours) {
-    const r = document.createElement('div'), e = document.createElement('div');
-    r.className = 'ramp';
-    r.style.background = `linear-gradient(90deg, ${colours.map(css).join(', ')})`;
-    e.className = 'ends';
-    e.append(...ends.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
-    $('key').append(r, e);
-  }
-}
-const button = (where, text, act) => where.append(Object.assign(document.createElement('button'), { textContent: text, onclick: act }));
-Object.keys(VIEWS).forEach((v) => button($('views'), v, () => choose(v)));
-D.chapters.forEach(([name, at]) => button($('chapters'), name, () => ((time = at / D.fps + 0.001), show())));
-$('layer').onclick = () => { layer = !layer; $('layer').setAttribute('aria-pressed', layer); show(); };
-$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; };
-$('time').max = seconds;
-$('time').oninput = (e) => { time = +e.target.value; show(); };
+      // ---- views ----
+      const VIEWS = {
+        Dressed: ['The skin flushes, shines with sweat, moves over muscles and swings with the soft tissue.'],
+        Muscles: ['How tense each muscle is', TENSE, 'slack', 'as hard as it can'],
+        Breath: ['Ribs, lungs and diaphragm. The lungs hold exactly the air that went in.'],
+        Blood: ['Blood in the bare skin', BLOOD, 'pale', 'at rest', 'flushed'],
+        Sweat: ['Sweat on the bare skin', SWEAT, 'dry', 'drops run'],
+      };
+      let view = 'Dressed',
+        layer = true,
+        playing = true,
+        time = 0;
+      const asked = new URLSearchParams(location.hash.slice(1));
+      const css = (c) => `rgb(${c.map((v) => Math.round(255 * v ** (1 / 2.2))).join(' ')})`;
+      function choose(v) {
+        view = v;
+        for (const b of $('views').children) b.setAttribute('aria-pressed', b.textContent === v);
+        const [title, colours, ...ends] = VIEWS[v];
+        $('key').textContent = title;
+        if (colours) {
+          const r = document.createElement('div'),
+            e = document.createElement('div');
+          r.className = 'ramp';
+          r.style.background = `linear-gradient(90deg, ${colours.map(css).join(', ')})`;
+          e.className = 'ends';
+          e.append(...ends.map((t) => Object.assign(document.createElement('span'), { textContent: t })));
+          $('key').append(r, e);
+        }
+      }
+      const button = (where, text, act) => where.append(Object.assign(document.createElement('button'), { textContent: text, onclick: act }));
+      Object.keys(VIEWS).forEach((v) => button($('views'), v, () => choose(v)));
+      D.chapters.forEach(([name, at]) => button($('chapters'), name, () => ((time = at / D.fps + 0.001), show())));
+      $('layer').onclick = () => {
+        layer = !layer;
+        $('layer').setAttribute('aria-pressed', layer);
+        show();
+      };
+      $('play').onclick = () => {
+        playing = !playing;
+        $('play').textContent = playing ? 'Pause' : 'Play';
+      };
+      $('time').max = seconds;
+      $('time').oninput = (e) => {
+        time = +e.target.value;
+        show();
+      };
 
-// ---- graphs: one measure each ----
-const CHARTS = [
-  ['Heart', 0, 'beats a minute', 0],
-  ['Air in the lungs, on top of a quiet breath out', 1, 'litres', 2],
-  ['Torque in the harder working knee', 2, 'Nm', 0],
-];
-const W = 440, HIGH = 96, LEFT = 34, BASE = 78, TOP = 6;
-const wide = D.line.shape[1];
-const X = (t) => LEFT + (t / seconds) * (W - LEFT - 8);
-const svg = (name, set, text) => {
-  const e = document.createElementNS('http://www.w3.org/2000/svg', name);
-  for (const k in set) e.setAttribute(k, set[k]);
-  if (text !== undefined) e.textContent = text;
-  return e;
-};
-const charts = CHARTS.map(([title, k, unit, digits]) => {
-  const v = Array.from({ length: D.frames }, (_, i) => A.line[i * wide + k]);
-  const top = Math.max(...v), step = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => top / s <= 3.2), most = Math.max(Math.ceil(top / step) * step, step);
-  const Y = (y) => BASE - (y / most) * (BASE - TOP);
-  const box = document.createElement('section'), h = document.createElement('h2'), now = document.createElement('span');
-  now.className = 'now';
-  h.append(title, now);
-  const s = svg('svg', { viewBox: `0 0 ${W} ${HIGH}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${title}, ${unit}, over the whole recording` });
-  s.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-  for (let y = 0; y <= most + 1e-9; y += step) s.append(svg('line', { class: 'grid', x1: LEFT, x2: W - 8, y1: Y(y), y2: Y(y) }), svg('text', { x: LEFT - 6, y: Y(y) + 4, 'text-anchor': 'end' }, +y.toFixed(1)));
-  for (const [, at] of D.chapters.slice(1)) s.append(svg('line', { class: 'grid', x1: X(at / D.fps), x2: X(at / D.fps), y1: TOP, y2: BASE + 4 }));
-  for (let t = 0; t <= seconds; t += 10) s.append(svg('text', { x: X(t), y: HIGH - 3, 'text-anchor': 'middle' }, `${t} s`));
-  // a line stops where minutes were left out
-  let d = '';
-  const cut = D.chapters.filter(([n]) => n.includes('later')).map(([, at]) => at);
-  v.forEach((y, i) => (d += `${i && !cut.includes(i) ? 'L' : 'M'}${X(i / D.fps).toFixed(1)} ${Y(y).toFixed(1)}`));
-  const here = svg('line', { class: 'here', y1: TOP, y2: BASE }), dot = svg('circle', { class: 'dot', r: 5 });
-  s.append(svg('path', { class: 'curve', d }), here, dot);
-  const seek = (e) => { const r = s.getBoundingClientRect(), z = Math.min(r.width / W, r.height / HIGH); time = Math.min(Math.max(((e.clientX - r.left - (r.width - W * z) / 2) / z - LEFT) / (W - LEFT - 8), 0), 1) * seconds; show(); };
-  s.onpointerdown = (e) => { s.setPointerCapture(e.pointerId); seek(e); };
-  s.onpointermove = (e) => { if (e.pointerType === 'mouse' || e.buttons) { if (!playing || e.buttons) seek(e); } };
-  box.append(h, s);
-  $('charts').append(box);
-  return (t) => {
-    const y = v[Math.min(Math.round(t * D.fps), D.frames - 1)];
-    here.setAttribute('x1', X(t)), here.setAttribute('x2', X(t)), dot.setAttribute('cx', X(t)), dot.setAttribute('cy', Y(y));
-    now.textContent = `${y.toFixed(digits)} ${unit}`;
-  };
-});
-{
-  const row = (cells, kind) => { const r = document.createElement('tr'); r.append(...cells.map((c) => Object.assign(document.createElement(kind), { textContent: c }))); $('table').append(r); };
-  row(['', 'heart, most', 'breaths a minute', 'air, most (l)', 'knee, most (Nm)', 'core (°C)'], 'th');
-  D.chapters.forEach(([name, a], i) => {
-    const b = D.chapters[i + 1]?.[1] ?? D.frames, get = (k) => Array.from({ length: b - a }, (_, q) => A.line[(a + q) * wide + k]);
-    row([name, Math.max(...get(0)).toFixed(0), get(3).at(-1).toFixed(0), Math.max(...get(1)).toFixed(2), Math.max(...get(2)).toFixed(0), get(4).at(-1).toFixed(1)], 'td');
-  });
-}
-const names = [...new Set(D.muscles)];
-const rows = Array.from({ length: 7 }, () => { const a = document.createElement('span'), i = document.createElement('i'), b = document.createElement('b'); $('muscles').append(a, i, b); return [a, i, b]; });
-let order = [], looked = -1;
-function bars(t) {
-  const g = Math.min(Math.round(t * D.fps), D.frames - 1), now = {};
-  D.muscles.forEach((n, m) => (now[n] = Math.max(now[n] || 0, A.active[g * M + m] / 255)));
-  if (Math.abs(t - looked) > 0.7) { // the order stays for a moment, so that it can be read
-    looked = t;
-    order = names.toSorted((a, b) => now[b] - now[a]).slice(0, rows.length);
-  }
-  rows.forEach(([a, i, b], k) => { a.textContent = order[k]; i.style.width = `${100 * now[order[k]]}%`; b.textContent = `${Math.round(100 * now[order[k]])} %`; });
-}
+      // ---- graphs: one measure each ----
+      const CHARTS = [
+        ['Heart', 0, 'beats a minute', 0],
+        ['Air in the lungs, on top of a quiet breath out', 1, 'litres', 2],
+        ['Torque in the harder working knee', 2, 'Nm', 0],
+      ];
+      const W = 440,
+        HIGH = 96,
+        LEFT = 34,
+        BASE = 78,
+        TOP = 6;
+      const wide = D.line.shape[1];
+      const X = (t) => LEFT + (t / seconds) * (W - LEFT - 8);
+      const svg = (name, set, text) => {
+        const e = document.createElementNS('http://www.w3.org/2000/svg', name);
+        for (const k in set) e.setAttribute(k, set[k]);
+        if (text !== undefined) e.textContent = text;
+        return e;
+      };
+      const charts = CHARTS.map(([title, k, unit, digits]) => {
+        const v = Array.from({ length: D.frames }, (_, i) => A.line[i * wide + k]);
+        const top = Math.max(...v),
+          step = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => top / s <= 3.2),
+          most = Math.max(Math.ceil(top / step) * step, step);
+        const Y = (y) => BASE - (y / most) * (BASE - TOP);
+        const box = document.createElement('section'),
+          h = document.createElement('h2'),
+          now = document.createElement('span');
+        now.className = 'now';
+        h.append(title, now);
+        const s = svg('svg', {
+          viewBox: `0 0 ${W} ${HIGH}`,
+          preserveAspectRatio: 'none',
+          role: 'img',
+          'aria-label': `${title}, ${unit}, over the whole recording`,
+        });
+        s.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        for (let y = 0; y <= most + 1e-9; y += step)
+          s.append(
+            svg('line', { class: 'grid', x1: LEFT, x2: W - 8, y1: Y(y), y2: Y(y) }),
+            svg('text', { x: LEFT - 6, y: Y(y) + 4, 'text-anchor': 'end' }, +y.toFixed(1)),
+          );
+        for (const [, at] of D.chapters.slice(1))
+          s.append(svg('line', { class: 'grid', x1: X(at / D.fps), x2: X(at / D.fps), y1: TOP, y2: BASE + 4 }));
+        for (let t = 0; t <= seconds; t += 10) s.append(svg('text', { x: X(t), y: HIGH - 3, 'text-anchor': 'middle' }, `${t} s`));
+        // a line stops where minutes were left out
+        let d = '';
+        const cut = D.chapters.filter(([n]) => n.includes('later')).map(([, at]) => at);
+        v.forEach((y, i) => (d += `${i && !cut.includes(i) ? 'L' : 'M'}${X(i / D.fps).toFixed(1)} ${Y(y).toFixed(1)}`));
+        const here = svg('line', { class: 'here', y1: TOP, y2: BASE }),
+          dot = svg('circle', { class: 'dot', r: 5 });
+        s.append(svg('path', { class: 'curve', d }), here, dot);
+        const seek = (e) => {
+          const r = s.getBoundingClientRect(),
+            z = Math.min(r.width / W, r.height / HIGH);
+          time = Math.min(Math.max(((e.clientX - r.left - (r.width - W * z) / 2) / z - LEFT) / (W - LEFT - 8), 0), 1) * seconds;
+          show();
+        };
+        s.onpointerdown = (e) => {
+          s.setPointerCapture(e.pointerId);
+          seek(e);
+        };
+        s.onpointermove = (e) => {
+          if (e.pointerType === 'mouse' || e.buttons) {
+            if (!playing || e.buttons) seek(e);
+          }
+        };
+        box.append(h, s);
+        $('charts').append(box);
+        return (t) => {
+          const y = v[Math.min(Math.round(t * D.fps), D.frames - 1)];
+          (here.setAttribute('x1', X(t)), here.setAttribute('x2', X(t)), dot.setAttribute('cx', X(t)), dot.setAttribute('cy', Y(y)));
+          now.textContent = `${y.toFixed(digits)} ${unit}`;
+        };
+      });
+      {
+        const row = (cells, kind) => {
+          const r = document.createElement('tr');
+          r.append(...cells.map((c) => Object.assign(document.createElement(kind), { textContent: c })));
+          $('table').append(r);
+        };
+        row(['', 'heart, most', 'breaths a minute', 'air, most (l)', 'knee, most (Nm)', 'core (°C)'], 'th');
+        D.chapters.forEach(([name, a], i) => {
+          if (i) a += D.fps; // the first second still belongs to the movement before
+          const b = D.chapters[i + 1]?.[1] ?? D.frames,
+            get = (k) => Array.from({ length: b - a }, (_, q) => A.line[(a + q) * wide + k]);
+          row(
+            [
+              name,
+              Math.max(...get(0)).toFixed(0),
+              get(3).at(-1).toFixed(0),
+              Math.max(...get(1)).toFixed(2),
+              Math.max(...get(2)).toFixed(0),
+              get(4).at(-1).toFixed(1),
+            ],
+            'td',
+          );
+        });
+      }
+      const names = [...new Set(D.muscles)];
+      const rows = Array.from({ length: 7 }, () => {
+        const a = document.createElement('span'),
+          i = document.createElement('i'),
+          b = document.createElement('b');
+        $('muscles').append(a, i, b);
+        return [a, i, b];
+      });
+      let order = [],
+        looked = -1;
+      function bars(t) {
+        const g = Math.min(Math.round(t * D.fps), D.frames - 1),
+          now = {};
+        D.muscles.forEach((n, m) => (now[n] = Math.max(now[n] || 0, A.active[g * M + m] / 255)));
+        if (Math.abs(t - looked) > 0.7) {
+          // the order stays for a moment, so that it can be read
+          looked = t;
+          order = names.toSorted((a, b) => now[b] - now[a]).slice(0, rows.length);
+        }
+        rows.forEach(([a, i, b], k) => {
+          a.textContent = order[k];
+          i.style.width = `${100 * now[order[k]]}%`;
+          b.textContent = `${Math.round(100 * now[order[k]])} %`;
+        });
+      }
 
-// ---- once a picture ----
-let turn = 0.55, up = 0.08, far = 3.1;
-function show() {
-  pose(time);
-  unmix(mix.off, time, off);
-  unmix(mix.blood, time, blood);
-  unmix(mix.sweat, time, sweat);
-  hang(A.points, layer ? off : null, A.bones, A.weights, bones, skin.p);
-  for (let i = 0; i < N; i++) {
-    const o = i * 4, b = layer ? blood[i] : 0, w = layer ? Math.max(sweat[i], 0) : 0, bare = A.bare[i];
-    let c = [0, 1, 2].map((k) => (A.colour[i * 3 + k] / 255));
-    if (bare && view === 'Blood') c = between(BLOOD, 0.5 + 0.5 * b).map((v) => v * 0.6);
-    else if (bare && view === 'Sweat') c = between(SWEAT, w).map((v) => v * 0.6);
-    else if (bare) c = b > 0 ? [c[0] * (1 + 0.12 * b), c[1] * (1 - 0.42 * b), c[2] * (1 - 0.36 * b)] : c.map((v, k) => v * (1 + b * [0.05, -0.06, -0.1][k]));
-    skin.c.set(c, o);
-    skin.c[o + 3] = bare && view === 'Dressed' ? Math.min(0.12 + w, 1) : 0;
-  }
-  skin.send();
-  if (view === 'Muscles') { muscles(time); flesh.p.set(meat.p); paint(flesh, meat.c, 0.15); flesh.send(); }
-  if (view === 'Breath') { breathe(time); ribs.p.set(bone.p); paint(ribs, bone.c, 0.1); [ribs, lungs, dome].forEach((s) => s.send()); }
-  charts.forEach((f) => f(time));
-  bars(time);
-  $('time').value = time;
-  const c = D.chapters.findLastIndex(([, at]) => at / D.fps <= time + 1e-6);
-  [...$('chapters').children].forEach((b, i) => b.setAttribute('aria-pressed', i === c));
-  draw();
-}
-function draw() {
-  const r = Math.min(devicePixelRatio, 2), w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r);
-  if (canvas.width !== w || canvas.height !== h) (canvas.width = w), (canvas.height = h);
-  gl.viewport(0, 0, w, h);
-  gl.clearColor(0, 0, 0, 0);
-  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  const hip = [A.place[0], 0, A.place[2]];
-  const middle = [hip[0], D.about.height * 0.5, hip[2]], dist = far * Math.max(1, (0.62 * h) / w);
-  const e = [middle[0] + dist * Math.sin(turn) * Math.cos(up), middle[1] + dist * Math.sin(up), middle[2] + dist * Math.cos(turn) * Math.cos(up)];
-  const z = e.map((v, k) => (v - middle[k]) / dist), x = [Math.cos(turn), 0, -Math.sin(turn)], y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
-  const s = 1 / Math.tan(0.34), a = w / h, n = 0.1, f = 20, dot = (q) => -(q[0] * e[0] + q[1] * e[1] + q[2] * e[2]);
-  const V = [x, y, z].map((q) => [...q, dot(q)]);
-  const view_ = new Float32Array(16);
-  for (let k = 0; k < 4; k++) view_.set([(V[0][k] * s) / a, V[1][k] * s, V[2][k] * ((f + n) / (n - f)) + (k === 3 ? (2 * f * n) / (n - f) : 0), -V[2][k]], k * 4);
-  gl.useProgram(program);
-  gl.uniformMatrix4fv(U.view, false, view_);
-  gl.uniform3fv(U.eye, e);
-  gl.enable(gl.DEPTH_TEST);
-  gl.enable(gl.BLEND);
-  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  gl.uniform1f(U.ghost, 0);
-  gl.uniform1f(U.plain, 1);
-  gl.depthMask(false);
-  floor.draw();
-  gl.depthMask(true);
-  gl.uniform1f(U.plain, 0);
-  const inside = view === 'Muscles' ? [flesh] : view === 'Breath' ? [dome, lungs, ribs] : [];
-  inside.forEach((q) => q.draw());
-  if (inside.length) {
-    gl.uniform1f(U.ghost, 1);
-    gl.depthMask(false);
-    gl.enable(gl.CULL_FACE);
-    skin.draw();
-    gl.disable(gl.CULL_FACE);
-    gl.depthMask(true);
-  } else skin.draw();
-}
-const down = new Map();
-canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); down.set(e.pointerId, e); };
-canvas.onpointerup = canvas.onpointercancel = (e) => down.delete(e.pointerId);
-canvas.onpointermove = (e) => {
-  const was = down.get(e.pointerId);
-  if (!was) return;
-  if (down.size === 1) { turn -= (e.clientX - was.clientX) * 0.008; up = Math.min(Math.max(up + (e.clientY - was.clientY) * 0.006, -0.2), 1.3); }
-  else { const [a, b] = [...down.values()], other = a.pointerId === e.pointerId ? b : a, d = (q) => Math.hypot(q.clientX - other.clientX, q.clientY - other.clientY); far = Math.min(Math.max((far * d(was)) / Math.max(d(e), 1), 0.7), 6); }
-  down.set(e.pointerId, e);
-  if (!playing) draw();
-};
-canvas.onwheel = (e) => { e.preventDefault(); far = Math.min(Math.max(far * Math.exp(e.deltaY * 0.001), 0.7), 6); if (!playing) draw(); };
-addEventListener('resize', () => draw());
-choose(asked.get('view') in VIEWS ? asked.get('view') : 'Dressed');
-if (asked.has('time')) (time = +asked.get('time')), $('play').click();
-if (asked.has('turn')) turn = +asked.get('turn');
-if (asked.has('far')) far = +asked.get('far');
-if (matchMedia('(prefers-reduced-motion: reduce)').matches && playing) $('play').click();
-show();
-let last = performance.now();
-requestAnimationFrame(function again(now) {
-  const dt = Math.min((now - last) / 1000, 0.1);
-  last = now;
-  if (playing) { time = (time + dt) % seconds; show(); }
-  requestAnimationFrame(again);
-});
-</script>
-</body>
+      // ---- once a picture ----
+      let turn = 0.55,
+        up = 0.08,
+        far = 3.1;
+      function show() {
+        pose(time);
+        unmix(mix.off, time, off);
+        unmix(mix.blood, time, blood);
+        unmix(mix.sweat, time, sweat);
+        hang(A.points, layer ? off : null, A.bones, A.weights, bones, skin.p);
+        const C = skin.c,
+          scale = view === 'Blood' ? BLOODS : view === 'Sweat' ? SWEATS : null;
+        for (let i = 0; i < N; i++) {
+          const o = i * 4,
+            b = layer ? blood[i] : 0,
+            w = layer ? Math.max(sweat[i], 0) : 0;
+          let x = A.colour[i * 3] / 255,
+            y = A.colour[i * 3 + 1] / 255,
+            z = A.colour[i * 3 + 2] / 255,
+            wet = 0;
+          if (A.bare[i] && scale) {
+            const q = 3 * Math.round(255 * Math.min(Math.max(view === 'Blood' ? 0.5 + 0.5 * b : w, 0), 1));
+            ((x = scale[q]), (y = scale[q + 1]), (z = scale[q + 2]));
+          } else if (A.bare[i]) {
+            const more = Math.max(b, 0),
+              less = Math.min(b, 0); // blood takes green and blue away; pale skin has more of them
+            ((x *= 1 + 0.12 * more + 0.05 * less), (y *= 1 - 0.42 * more - 0.06 * less), (z *= 1 - 0.36 * more - 0.1 * less));
+            if (view === 'Dressed') wet = Math.min(0.12 + w, 1);
+          }
+          ((C[o] = x), (C[o + 1] = y), (C[o + 2] = z), (C[o + 3] = wet));
+        }
+        skin.send();
+        if (view === 'Muscles') {
+          muscles(time);
+          flesh.p.set(meat.p);
+          paint(flesh, meat.c, 0.15);
+          flesh.send();
+        }
+        if (view === 'Breath') {
+          breathe(time);
+          ribs.p.set(bone.p);
+          paint(ribs, bone.c, 0.1);
+          [ribs, lungs, dome].forEach((s) => s.send());
+        }
+        charts.forEach((f) => f(time));
+        bars(time);
+        $('time').value = time;
+        const c = D.chapters.findLastIndex(([, at]) => at / D.fps <= time + 1e-6);
+        [...$('chapters').children].forEach((b, i) => b.setAttribute('aria-pressed', i === c));
+        draw();
+      }
+      function draw() {
+        const r = Math.min(devicePixelRatio, 2),
+          w = Math.round(canvas.clientWidth * r),
+          h = Math.round(canvas.clientHeight * r);
+        if (canvas.width !== w || canvas.height !== h) ((canvas.width = w), (canvas.height = h));
+        gl.viewport(0, 0, w, h);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const hip = [A.place[0], 0, A.place[2]];
+        const middle = [hip[0], D.about.height * 0.5, hip[2]],
+          dist = far * Math.max(1, (0.62 * h) / w);
+        const e = [
+          middle[0] + dist * Math.sin(turn) * Math.cos(up),
+          middle[1] + dist * Math.sin(up),
+          middle[2] + dist * Math.cos(turn) * Math.cos(up),
+        ];
+        const z = e.map((v, k) => (v - middle[k]) / dist),
+          x = [Math.cos(turn), 0, -Math.sin(turn)],
+          y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+        const s = 1 / Math.tan(0.34),
+          a = w / h,
+          n = 0.1,
+          f = 20,
+          dot = (q) => -(q[0] * e[0] + q[1] * e[1] + q[2] * e[2]);
+        const V = [x, y, z].map((q) => [...q, dot(q)]);
+        const view_ = new Float32Array(16);
+        for (let k = 0; k < 4; k++)
+          view_.set([(V[0][k] * s) / a, V[1][k] * s, V[2][k] * ((f + n) / (n - f)) + (k === 3 ? (2 * f * n) / (n - f) : 0), -V[2][k]], k * 4);
+        gl.useProgram(program);
+        gl.uniformMatrix4fv(U.view, false, view_);
+        gl.uniform3fv(U.eye, e);
+        gl.enable(gl.DEPTH_TEST);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.uniform1f(U.ghost, 0);
+        gl.uniform1f(U.plain, 1);
+        gl.depthMask(false);
+        floor.draw();
+        gl.depthMask(true);
+        gl.uniform1f(U.plain, 0);
+        const inside = view === 'Muscles' ? [flesh] : view === 'Breath' ? [dome, lungs, ribs] : [];
+        inside.forEach((q) => q.draw());
+        if (inside.length) {
+          gl.uniform1f(U.ghost, 1);
+          gl.depthMask(false);
+          gl.enable(gl.CULL_FACE);
+          skin.draw();
+          gl.disable(gl.CULL_FACE);
+          gl.depthMask(true);
+        } else skin.draw();
+      }
+      const down = new Map();
+      canvas.onpointerdown = (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        down.set(e.pointerId, e);
+      };
+      canvas.onpointerup = canvas.onpointercancel = (e) => down.delete(e.pointerId);
+      canvas.onpointermove = (e) => {
+        const was = down.get(e.pointerId);
+        if (!was) return;
+        if (down.size === 1) {
+          turn -= (e.clientX - was.clientX) * 0.008;
+          up = Math.min(Math.max(up + (e.clientY - was.clientY) * 0.006, -0.2), 1.3);
+        } else {
+          const [a, b] = [...down.values()],
+            other = a.pointerId === e.pointerId ? b : a,
+            d = (q) => Math.hypot(q.clientX - other.clientX, q.clientY - other.clientY);
+          far = Math.min(Math.max((far * d(was)) / Math.max(d(e), 1), 0.7), 6);
+        }
+        down.set(e.pointerId, e);
+        if (!playing) draw();
+      };
+      canvas.onwheel = (e) => {
+        e.preventDefault();
+        far = Math.min(Math.max(far * Math.exp(e.deltaY * 0.001), 0.7), 6);
+        if (!playing) draw();
+      };
+      addEventListener('resize', () => draw());
+      choose(asked.get('view') in VIEWS ? asked.get('view') : 'Dressed');
+      if (asked.has('time')) ((time = +asked.get('time')), $('play').click());
+      if (asked.has('turn')) turn = +asked.get('turn');
+      if (asked.has('far')) far = +asked.get('far');
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches && playing) $('play').click();
+      show();
+      let last = performance.now();
+      requestAnimationFrame(function again(now) {
+        const dt = Math.min((now - last) / 1000, 0.1);
+        last = now;
+        if (playing) {
+          time = (time + dt) % seconds;
+          show();
+        }
+        requestAnimationFrame(again);
+      });
+    </script>
+  </body>
 </html>

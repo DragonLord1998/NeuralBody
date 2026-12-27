@@ -141,6 +141,7 @@ def main():
     a.add_argument("--rate", type=float, default=3e-3)
     a.add_argument("--whole", type=float, default=50, help="minutes of the whole training: the learning rate falls to a tenth until then")
     a.add_argument("--test", action="store_true")
+    a.add_argument("--sample", help="writes a few points of test_jacks and the plain springs into this file, for tests/test_tissue.py")
     a = a.parse_args()
     begun, folder = time.time(), Path(a.folder)
     state = Path(a.state or folder / "training.pt")
@@ -219,6 +220,11 @@ def main():
         show("network:", judge(model, tests))
         if (folder / "tissue.npz").exists():
             check(tests[0], folder)
+        if a.sample:
+            jacks = next(c for c in tests if c.name == "test_jacks")
+            points = np.flatnonzero(jacks.layer.soft > 0.3)[::7]
+            plain = {f"springs_{k}": v for k, v in np.load(folder / "springs.npz").items()}
+            np.savez_compressed(a.sample, points=points, moved=(1000 * jacks.moved.numpy()[::2, points]).astype(np.float16), **plain)
 
 
 def check(clip, folder):
