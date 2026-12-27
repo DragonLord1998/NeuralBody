@@ -89,7 +89,7 @@ life.blood.pace = 6                       # sweat takes minutes in life; so it t
 
 `Blood(weight, height).step(work, dt)` does it without an engine. Its numbers are for 37 zones (`ZONES`). Give them to `flesh.moment` as `values`, and `flesh.at` gives them back for every point of the character, in the form [NeuralShaders](https://github.com/DragonLord1998/NeuralShaders) takes: `if (skin.values) character.values(skin.values)`. They are there only when something has changed, at most ten times a second. `flesh.press({ at, size, kpa })` is a finger on the skin: a small spot pales, and the blood is back in about a second.
 
-**`air` on the page is in litres**, 0 to about 3. `Life.tell()` gives litres; `Lungs.air` and `Breath.air` are cubic metres, use `.litres` instead. `createFlesh` refuses more than 10 litres, and warns in the console when ten seconds of breath stay below a hundredth of a litre.
+**`air` on the page is in litres**, 0 to about 3. `Life.tell()` gives litres; `Lungs.air` and `Breath.air` are cubic metres, use `.litres` instead. `createFlesh` refuses more than 10 litres, and warns in the console when three breaths in a row stay below a hundredth of a litre. No breath at all is fine.
 
 Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it lies in this folder, a minute after every change. `browser.json` names what a page loads from there. [NeuralStudio](https://github.com/DragonLord1998/NeuralStudio) takes its parts that way.
 
@@ -139,6 +139,7 @@ The widths over which the skin is evened out (20 mm where flesh is firm, 50 mm w
 | Farthest way in the jump | 118 mm | 114 mm | 114 mm | 110 mm | 93 mm |
 | Error in the jump | | 32 % | 32 % | 35 % | 48 % |
 | Error in the walk | | 28 % | 28 % | 28 % | 28 % |
+| Quickest change of the skin in 1/30 s, at the landing | 86 mm | 84 mm | | | |
 | A foot is set down 6 cm away within one moment: the leg quivers by | | 28 mm | 23 mm | 14 mm | 6 mm |
 
 In that jump up to 38 of 42,447 faces turn over, a hundredth of a percent of the skin and most of it deep in creases; in the simulation it is 15.
