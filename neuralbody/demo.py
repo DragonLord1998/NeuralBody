@@ -32,7 +32,7 @@ CHAPTERS = [
     ("Getting its breath back", "stand", {}, 9.0, None),
 ]
 FADE = 0.5
-COLOURS = dict(suit=(0.05, 0.10, 0.17), skin=(0.62, 0.40, 0.29), eyes=(0.75, 0.75, 0.73))
+PLAIN = (0.62, 0.40, 0.29)  # skin, if the file says nothing
 
 
 def pack(a, kind):
@@ -53,22 +53,34 @@ def thin(a, many, name=""):
     return dict(pattern=pack(np.round(pattern / size[:, None] * 127), "<i1"), much=pack(much * size / 127, "<f4"))
 
 
-def colours(c, path, one, many):
-    """the plain colour of every material in the file"""
-    out = np.tile(np.array(COLOURS["skin"]), (many, 1))
-    bare = np.ones(many)
-    g = nce.gltf.Glb(path).json
-    if len(g.get("materials", ())) == 0:
-        return out, bare
-    at = 0
-    for mesh in g["meshes"]:
-        for p in mesh["primitives"]:
-            count, m = g["accessors"][p["indices"]]["count"] // 3, g["materials"][p.get("material", 0)]
-            f = one[c.faces[at : at + count]]
-            at += count
-            out[f] = m.get("pbrMetallicRoughness", {}).get("baseColorFactor", (*COLOURS["skin"], 1))[:3]
-            bare[f] = "skin" in m.get("name", "").lower() or len(g["materials"]) == 1
-    return out, bare
+def outside(c, s):
+    """the skin as the page draws it: a point is repeated where two parts (skin, suit) or two edges of the picture meet"""
+    part = np.zeros(len(c.file_points), int)
+    for k, (_, a, b) in enumerate(c.parts):
+        part[c.faces[a:b]] = k
+    names = [name.lower() for name, *_ in c.parts]
+    uv = np.array(c.uv, float)
+    own = np.zeros(len(part))  # 0: a plain colour, 1: from the picture, 2: the front of an eye; the page paints the iris
+    colour, picture = np.tile(np.array(PLAIN), (len(part), 1)), None
+    for k, (name, *_) in enumerate(c.parts):
+        look, on = c.looks.get(name), part == k
+        if look:
+            colour[on] = look["colour"][:3]
+        if look and look["picture"] and picture in (None, look["picture"]):
+            picture, own[on] = look["picture"], 1
+        elif names[k].startswith("eye") and "lash" not in names[k] and "brow" not in names[k]:
+            for side in (c.points[:, 0] > 0, c.points[:, 0] <= 0):
+                i = np.flatnonzero(on & side)
+                p = c.points[i] - c.points[i].mean(0)
+                uv[i] = 0.5 + 0.5 * p[:, :2] / np.linalg.norm(p, axis=1).max()
+                own[i[p[:, 2] > 0]] = 2
+    bare = np.isin(part, [k for k, n in enumerate(names) if any(q in n for q in ("skin", "body", "face"))] if len(names) > 1 else [0])
+    _, first, to = np.unique(np.c_[s.one, part, np.round(uv * 4096), own], axis=0, return_index=True, return_inverse=True)
+    d = dict(of=pack(s.one[first], "<u4"), drawn=pack(to.ravel()[c.faces], "<u4"), uv=pack(np.c_[uv, own][first], "<f4"))
+    d |= dict(colour=pack(colour[first], "<f4"), bare=pack(bare[first], "<u1"))
+    if picture:
+        d["picture"] = f"data:{picture[0]};base64,{base64.b64encode(picture[1]).decode()}"
+    return d
 
 
 def play(c):
@@ -118,14 +130,15 @@ def record(c, path):
     turn = k["turn"]
     for i in range(1, len(turn)):  # neighbours in time take the near way round
         turn[i] *= np.where((turn[i] * turn[i - 1]).sum(-1, keepdims=True) < 0, -1, 1)
-    colour, bare = colours(c, path, s.one, len(s.points))
     names = [n[:-2] for n in m.names]
     d = dict(fps=FPS, frames=len(turn), chapters=[[n, int(np.argmax(k["chapter"] == i))] for i, (n, *_) in enumerate(CHAPTERS)], muscles=names)
-    d["about"] = dict(points=len(s.points), tissue=body.tissue.net.n, height=round(c.height, 2), weight=round(s.weight, 1))
+    rights = nce.gltf.Glb(path).json["asset"].get("copyright", "")
+    d["about"] = dict(points=len(s.points), tissue=body.tissue.net.n, height=c.height, character=Path(path).stem.capitalize(), rights=rights)
+    d |= outside(c, s)
     d |= dict(
         points=pack(s.file_points, "<f4"), faces=pack(s.faces, "<u4"), bones=pack(s.bones, "<u2"), weights=pack(np.round(s.weights * 65535), "<u2")
     )
-    d |= dict(made=pack(c.made, "<f4"), joints=pack(c.file_joints, "<f4"), colour=pack(colour * 255, "<u1"), bare=pack(bare, "<u1"))
+    d |= dict(made=pack(c.made, "<f4"), joints=pack(c.file_joints, "<f4"))
     d |= dict(turn=pack(np.round(turn * 32767), "<i2"), place=pack(k["place"], "<f4"), line=pack(k["line"], "<f4"), air=pack(k["air"] * 1000, "<f4"))
     d |= dict(off=thin(k["off"], 40), blood=thin(k["blood"], 8), sweat=thin(k["sweat"], 6))
     # muscles: their ways ten times a second, how long and how tense
