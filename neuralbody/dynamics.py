@@ -10,6 +10,7 @@ from .shape import ABOVE, SEGMENTS, measure, ramp
 G = np.array([0, -9.81, 0])
 JOINTS = SEGMENTS[1:]  # each part turns about the joint where it begins
 SETTLES, RISES = 0.4, 0.15  # seconds: a body gives its weight to a chair more slowly than it takes it back
+LEAP = 1.2  # metres in one moment: nobody moves like that, it is a cut, as in tissue.py
 LASTS = 0.35  # seconds that the feet cannot explain the weight before somebody counts as resting; a jump lands quicker than that
 BESIDE = 0.15, 0.30  # metres the weight lies beside all that the feet can carry: in the 120 movements of NeuralMotion at most 0.05 for those
 # who stand, walk or jump, 0.15 in the middle of a jog, and 0.40 and more for those who sit
@@ -92,6 +93,9 @@ class Dynamics:
         """rests: names of the parts (SEGMENTS) that lie on something, if you know it; () if nothing but the floor carries. None: it finds out"""
         R, at = turns[self.bone], places[self.bone]
         x = at + np.einsum("nab,nb->na", R, self.middle)
+        self.leapt = self.past is not None and np.abs(at - self.past[0][1]).max() > LEAP
+        if self.leapt:
+            self.clear()
         if self.past is None:
             self.past = [(R, at, x)] * 2
             self.v, self.L, self.a, self.dL = np.zeros_like(x), np.zeros_like(x), np.zeros_like(x), np.zeros_like(x)

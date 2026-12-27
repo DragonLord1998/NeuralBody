@@ -1,6 +1,7 @@
 """Joint torques against MuJoCo, muscles that reproduce them, lever arms, constant volume, and what the skin does."""
 
 import mujoco
+import nce
 import numpy as np
 
 from neuralbody import movements
@@ -121,6 +122,34 @@ def test_who_moves_is_carried_by_the_feet():
             d.step(*next(steps), 1 / 30)
             seconds += 1 / 30
         assert seconds < 1
+
+
+def test_standing_shows_nothing():
+    """whoever stands relaxed looks as they were made, also while an engine lets them stand; whoever squats does not"""
+    for c in (sam(), alex()):
+        m, e = Muscles(c), nce.Engine(c)
+        most = 0
+        for _ in range(60):
+            e.step(1 / 30)
+            m.step(e.turns, e.places, 1 / 30)
+            most = max(most, np.abs(m.lift).max())
+        m.clear()
+        still = max(np.abs(m.step(*f, 1 / 30)).max() for f in frames(c, movements.stand(c, 1.0), 30))
+        m.clear()
+        squat = max(np.abs(m.step(*f, 1 / 30)).max() for f in frames(c, movements.squats(c, 2.0), 15))
+        print(f"{who(c)}: the skin moves by {1000 * still:.2f} mm standing, {1000 * most:.2f} standing in the engine, {1000 * squat:.1f} in a squat")
+        assert still == 0 and most < 0.2e-3 and squat > 5e-3
+
+
+def test_a_cut_is_no_effort():
+    """whoever stands three metres further on in the next picture has not leapt there"""
+    for c in (sam(), alex()):
+        m, stand = Muscles(c), list(frames(c, movements.stand(c, 1.0), 30))
+        for turns, places in stand:
+            m.step(turns, places, 1 / 30)
+        most = [np.abs(m.step(turns, places + [3, 0, 0], 1 / 30)).max() for turns, places in stand]
+        print(f"{who(c)}: {1000 * max(most):.2f} mm after a cut, {m.active.max():.2f} tensed at most")
+        assert max(most) == 0
 
 
 def test_hard_breathing():

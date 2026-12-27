@@ -6,6 +6,7 @@ muscles are described relative to its bones (muscle_table.py)."""
 
 import numpy as np
 from scipy.sparse import csr_matrix
+from scipy.spatial.transform import Rotation
 
 from .dynamics import JOINTS, Dynamics
 from .muscle_table import CORDS, TABLE, read
@@ -16,6 +17,8 @@ RISE, FALL = 0.015, 0.050  # seconds to become firm and to let go
 GIVE = 0.049  # how much longer a tendon is at full pull
 TONE = 0.015  # no muscle is ever quite slack
 AGAINST = 0.09  # muscles on the other side hold against it with so much of the effort
+SOFTLY = 0.02  # a muscle begins to show within so much of its thickness, not at once
+SLACK = 0.03  # a tendon shows when it is pulled so much harder than in relaxed standing
 RINGS = 5  # places along a muscle where its thickness reaches the skin
 TRUNK = ("hips", "spine", "chest")
 # joint, the bone whose axes count, axis in the common pose for the left side: which ways of turning muscles are responsible for.
@@ -129,6 +132,47 @@ class Muscles:
         self.spread_out(P)
         self.pull, self.lift = np.zeros(n), np.zeros(len(s.points))
         self.levers = None
+        self.relax()
+
+    def relax(self):
+        """A character that stands relaxed looks as it was made, whether its arms hang straight or a little bent and on whichever leg it stands.
+        So how thick each muscle is in all these ways to stand, and how taut its tendon, is where nothing can be seen of it yet"""
+        import nce
+
+        c, J, turn = self.character, self.character.joints, lambda a, k: Rotation.from_rotvec(np.radians(a) * np.eye(3)[k]).as_matrix()
+        self.low, self.high, self.calm = np.zeros((3, self.n))
+        thick, taut = [], []
+        foot = {q: J[c.roles[f"foot_{q}"]] for q in "lr"}
+        # degrees: elbow bent, arm ahead, arm out, knee, trunk turned, collar sunk, feet from flat to a heel; weight on the left leg (1), on both (0)
+        # or on the right one (-1). So far the ready ways to stand of NeuralMotion go, and the arms a little further
+        ways = [(0, 0, 0, 0, 0, 0, 0, 0)]
+        ways += [(e, a, o, 4 + 13 * (e > 9), t, e / 4, 0, 0) for e in (0, 20) for a in (-3, 8) for o, t in ((-3, 5), (7, -5))]
+        ways += [(14, 0, 4, 8, 0, 0, -20, 0)] + [(e, 3, o, 8, 0, 4, 0, on) for e, o in ((10, 0), (18, 4)) for on in (1, -1)]
+        for elbow, ahead, out, knee, twist, sunk, heel, on in ways:
+            R = dict(hips=turn(4.5 * on, 2), spine=turn(1.5 * on, 2) @ turn(twist / 2, 1), chest=turn(-2 * on, 2) @ turn(twist, 1))
+            R["neck"], R["head"] = R["chest"] @ turn(twist, 1), R["chest"] @ turn(2 * twist, 1)
+            for q, m in (("l", 1), ("r", -1)):
+                R[f"collar_{q}"] = R["chest"] @ turn(-m * sunk, 2)
+                R[f"upper_arm_{q}"] = R["chest"] @ turn(-ahead, 0) @ turn(m * out, 2) @ self.hang(q)
+                R[f"forearm_{q}"] = R[f"hand_{q}"] = R["chest"] @ turn(-ahead - elbow, 0) @ turn(m * out, 2) @ self.hang(q)
+                bent, toes = knee + 15 * (on == -m), turn(m * 0.3 * elbow, 1)  # toes point outwards up to 6 degrees
+                leg = turn(-8.5 * on, 2) @ toes
+                R[f"thigh_{q}"], R[f"shin_{q}"], R[f"foot_{q}"] = leg @ turn(-bent / 2, 0), leg @ turn(bent / 2, 0), toes @ turn(heel, 0)
+            turns = nce.motion.spread(c, R)
+            places = c.places(turns)
+            down = min(places[c.roles[f"foot_{q}"], 1] - foot[q][1] for q in "lr")
+            self.clear()
+            self.step(turns, places - [0, down, 0], 1.0, rests=())
+            thick.append(self.length.copy()), taut.append(self.pull / self.strong)
+        self.usual = thick[0]
+        thick = self.usual / np.array(thick) - 1
+        self.low, self.high, self.calm = thick.min(0) - 0.01, thick.max(0) + 0.01, np.max(taut, 0)
+        self.clear()
+
+    def clear(self):
+        """after a cut: forget how it moved before"""
+        self.dynamics.clear()
+        self.guess, self.begins = None, True
 
     @staticmethod
     def hang(q):
@@ -244,6 +288,8 @@ class Muscles:
         rests: the parts that lie on something, see Dynamics.step"""
         if torque is None:
             torque = self.dynamics.step(turns, places, dt, rests)
+            if self.dynamics.leapt:
+                self.guess, self.begins = None, True
             if effort and self.dynamics.rests:
                 held = dict(zip(JOINTS, self.dynamics.held))
                 effort = {j: v * (1 - held.get(j, 0)) for j, v in effort.items()}
@@ -266,7 +312,8 @@ class Muscles:
         slack = self.dynamics.rests * TONE * A.sum(1)  # in somebody who rests, ligaments hold against the tone, not the weaker muscle across
         a, self.guess = share(A / size[:, None], (need + slack) / size, low, self.power, guess=self.guess)
         k = np.where(a > self.active, 1 - np.exp(-dt / RISE), 1 - np.exp(-dt / FALL))
-        self.active = self.active + k * (a - self.active)
+        self.active = self.active + (1 if self.begins else k) * (a - self.active)  # at a cut they are as tense already as they have to be
+        self.begins = False
         self.asked_for, self.torque, self.made, self.levers, self.holds = a, need, A @ a, L, P
         self.pull = self.active * self.strong * good
         self.length = self.short(line, np.clip(self.pull / self.strong, 0, 1))
@@ -296,14 +343,17 @@ class Muscles:
 
     # ---- thickness and skin ----
     def area(self):
-        """square metres in the middle of the meat now, and in the pose of the file"""
+        """square metres in the middle of the meat now, and in relaxed standing"""
         return self.volume / self.length, self.volume / self.usual
 
     def skin(self):
         now, then = self.area()
-        up = self.map @ np.repeat(now - then, RINGS)
+        more = now / then - 1
+        beyond = more - np.clip(more, self.low, self.high)
+        far = np.abs(beyond)
+        up = self.thick @ (then * np.where(far < 2 * SOFTLY, beyond * far / (4 * SOFTLY), beyond - np.sign(beyond) * SOFTLY))
         up = np.where(up > 0, 0.015 * np.tanh(up / 0.015), 0.008 * np.tanh(up / 0.015))  # where a muscle gets thin its neighbours move in
-        f = self.pull[self.cord_of] / self.strong[self.cord_of]
+        f = np.maximum((self.pull / self.strong - self.calm)[self.cord_of] - SLACK, 0)
         return up + self.cords @ (1.25 * f / (f + 0.25))
 
     def spread_out(self, P):
@@ -350,7 +400,7 @@ class Muscles:
         self.map = csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), size)
         # how much each muscle has to say about the firmness below a point of the skin
         one = csr_matrix((np.ones(self.n * RINGS), (np.arange(self.n * RINGS), np.repeat(np.arange(self.n), RINGS))), (self.n * RINGS, self.n))
-        T = csr_matrix(self.map @ one)
+        T = self.thick = csr_matrix(self.map @ one)  # metres for every square metre a muscle gets thicker; its rings all do the same
         self.firmness = csr_matrix(T.multiply(1 / np.maximum(np.asarray(T.sum(1)), 1e-9)))
         # cords
         rows, cols, vals, self.cord_of, self.cord_name = [], [], [], [], []
