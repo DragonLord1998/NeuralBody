@@ -289,8 +289,8 @@ def pack(arrays, **about):
     head, parts, at = {}, [], 0
     for name, v in arrays.items():
         v, worth = v if isinstance(v, tuple) else (np.asarray(v), None)
-        kind = "h" if worth else "f" if v.dtype.kind == "f" else "i"
-        data = v.astype({"h": "<i2", "f": "<f4", "i": "<i4"}[kind]).tobytes()
+        kind = "h" if worth else "b" if v.dtype == np.uint8 else "f" if v.dtype.kind == "f" else "i"
+        data = v.astype({"h": "<i2", "b": "u1", "f": "<f4", "i": "<i4"}[kind]).tobytes()
         head[name] = [kind, at, list(v.shape), *([worth] if worth else [])]
         parts.append(data + b"\0" * (-len(data) % 4))
         at += len(parts[-1])

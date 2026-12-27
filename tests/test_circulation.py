@@ -2,8 +2,10 @@
 
 import numpy as np
 
+import nce
+from neuralbody.blood import ZONES, Blood, Life
 from neuralbody.circulation import Circulation
-from people import run, sam
+from people import alex, run, sam
 
 
 def go(c, work, seconds, dt=0.5, **room):
@@ -71,6 +73,49 @@ def test_water():
     assert c.values["wet"].max() < 0.05
     for k, v in c.values.items():
         assert len(v) == len(sam().file_points) and np.isfinite(v).all() and v.min() >= -1 and v.max() <= 1, k
+
+
+def test_zones_tell_the_same_as_points():
+    """blood.py has one number for each zone of any body; spread over a character that is nearly what every point says for itself"""
+    for c in (sam(), alex()):
+        points = Circulation(c)
+        zones, spread = Blood(points.weight, points.shape.points[:, 1].max() - points.shape.points[:, 1].min()), points.zones()
+        assert spread.shape == (points.n, len(ZONES)) and np.allclose(spread.sum(1), 1)
+        first, part = points.shape.first, points.area / points.area.sum()
+        for work, seconds, room in ((0, 60, {}), (0.8, 900, {}), (0, 300, {}), (0, 900, dict(air=8.0, wind=0.3))):
+            go(points, work, seconds, **room), go(zones, work, seconds, **room)
+            assert abs(points.beat - zones.beat) < 0.5 and abs(points.core - zones.core) < 0.02
+            off = {k: np.sqrt(((points.values[k][first] - spread @ zones.values[k]) ** 2 * part).sum()) for k in points.values}
+            assert max(off.values()) < 0.15 and off["blood"] < 0.07, off
+
+
+def test_life_of_an_engine():
+    """one effort drives all of it: after a run the heart beats faster, cheeks are redder than the seat, sweat comes, and it all goes again"""
+    e = nce.Engine(sam())
+    life = Life(e)
+    life.blood.pace = 6
+    look = lambda name, zone: life.tell()["values"][name][ZONES.index(zone)]
+
+    def go(seconds, work):
+        for _ in range(int(10 * seconds)):
+            e.soul.breathe(0.1 / e.rig.beat, work)
+        return life.blood.beat, life.pace[0], look("blood", "cheeks"), look("sweat", "brow")
+
+    rest, busy, later = go(20, 0.2), go(120, 0.7), go(600, 0.2)
+    print("beats and breaths a minute, blood in the cheeks, sweat on the brow:", *([round(float(v), 2) for v in x] for x in (rest, busy, later)))
+    assert (
+        abs(rest[0] - 65) < 4 and all(b > a + d for a, b, d in zip(rest, busy, (60, 5, 0.3, 0.1))) and look("blood", "seat") < look("blood", "cheeks")
+    )
+    assert later[0] < 70 and later[2] < rest[2] + 0.1 and later[3] < 0.05
+    life.blood.wet("hand", 0.5)
+    life.blood.press("knee_l", 20)
+    go(2, 0.2)
+    assert look("wet", "hand_l") > 0.4 and look("wet", "belly") == 0 and look("blood", "knee_l") < -0.5 < look("blood", "knee_r")
+    life.blood.press("knee", 0)
+    go(3, 0.2)
+    assert look("blood", "knee_l") > look("blood", "knee_r") - 0.05
+    life.asleep = True
+    assert go(200, 0.1)[0] < 60
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 //
 //   const flesh = await createFlesh({ character: 'alex.flesh', points, normals, faces });
 //   flesh.moment({ time, bones, air });       // some thirty times a second, whenever the bones are known
-//   const skin = flesh.at(time);              // for each picture: { offset, normals }, or null as long as there is nothing yet
+//   const skin = flesh.at(time);              // for each picture: { offset, normals, values }, or null as long as there is nothing yet
 //   flesh.softness = 1.5;
 //
 // character   the file of `python -m neuralbody prepare`: an address, or its bytes
@@ -14,7 +14,10 @@
 // time        seconds; a moment that lies before the last one begins anew
 // bones       bones x 12, rows of 3 x 4: from the file into the room, without the offset
 // air         litres in the lungs on top of a quiet breath out
+// values      in a moment: { blood, sweat, wet, cold }, a number for each zone as `values` of neuralbody/blood.py has them, or one number for all.
+//             In a skin: those of the four that have changed since the last picture, with a number for every point, as NeuralShaders takes it; or null
 // offset      metres, three for each point, to be added to the points of the file before the bones move them
+// press       flesh.press({ at, size, kpa }): something presses there from now on, until it is called with kpa: 0. The skin pales. at: number of a point
 //
 // Draw a little more than one moment behind the newest one, so that the skin is there in time.
 
@@ -53,6 +56,7 @@ class Flesh {
   #last = -Infinity;
   #begun = null; // time of the world at which the first skin was there
   #shown = null;
+  #values = null; // how the skin looks, if that is newer than the last picture
   #home;
   #many;
   #softness;
@@ -82,6 +86,7 @@ class Flesh {
     this.#busy = false;
     this.ms = m.ms;
     this.springs = m.springs;
+    if (m.values) this.#values = { ...this.#values, ...m.values };
     if (m.run === this.#run) this.#skins.push(m);
     else this.#spare.push(m);
     if (this.#skins.length > MOMENTS) this.#spare.push(this.#skins.shift());
@@ -111,7 +116,11 @@ class Flesh {
     this.#worker.postMessage({ t: 'soften', softness, springs: this.springs });
   }
 
-  moment({ time, bones, air = 0 }) {
+  press({ at, size, kpa }) {
+    this.#worker.postMessage({ t: 'press', at, size, kpa });
+  }
+
+  moment({ time, bones, air = 0, values = null }) {
     if (bones.length !== this.#many) throw new Error(`${this.#many} numbers, 12 for each bone, not ${bones.length}`);
     if (time < this.#last) {
       this.#run++;
@@ -121,17 +130,20 @@ class Flesh {
       if (this.#shown) this.#begun = -Infinity; // it is there already and need not come a second time
     }
     this.#last = time;
-    this.#waiting.push({ run: this.#run, time, bones: Float32Array.from(bones), air });
+    this.#waiting.push({ run: this.#run, time, bones: Float32Array.from(bones), air, values });
     if (this.#waiting.length > MOMENTS) this.#waiting.shift();
     this.#next();
   }
 
-  /** the skin at this time: the same two arrays each time, to be used at once */
+  /** the skin at this time: the same arrays each time, to be used at once; `values` only when they are new */
   at(time) {
     const skins = this.#skins;
     const home = this.#home;
     while (skins.length > 2 && skins[1].time <= time) this.#spare.push(skins.shift());
-    if (!skins.length) return this.#shown; // nothing yet, or just begun anew: then it stays as it was for a moment
+    if (!skins.length) {
+      if (this.#shown) this.#shown.values = null;
+      return this.#shown; // nothing yet, or just begun anew: then it stays as it was for a moment
+    }
     const [a, b = a] = skins;
     this.#begun ??= time;
     const come = Math.min(1, (time - this.#begun) / SOFTLY);
@@ -144,6 +156,8 @@ class Flesh {
       offset[i] = p * a.offset[i] + q * b.offset[i];
       normals[i] = (1 - much) * home[i] + p * a.normals[i] + q * b.normals[i];
     }
+    this.#shown.values = this.#values;
+    this.#values = null;
     return this.#shown;
   }
 

@@ -115,6 +115,58 @@ for (const who of ['alex', 'sam']) {
   check('and more air better', grown[1] > 2 * grown[0], mm(grown[1]));
 }
 
+// how the skin looks: a number for every zone becomes one for every point
+{
+  const { mesh, file } = people.alex;
+  const { colour, d } = new Skin(file, mesh);
+  const zones = d.about.zones;
+  const only = (name) => zones.map((z) => Number(z.startsWith(name)));
+  const mean = (v, i) => i.reduce((sum, k) => sum + v[k], 0) / i.length;
+  const calm = colour.step({ blood: 0, sweat: 0, wet: 0, cold: 0 }, 0.1);
+  check(
+    'calm skin has no colour of its own',
+    ['blood', 'sweat', 'wet', 'cold'].every((k) => calm[k].length === mesh.points.length / 3 && calm[k].every((v) => v === 0)),
+  );
+  check('nothing is worked out again as long as nothing changes', colour.step({ blood: 0.001 }, 0.1) === null);
+  const red = colour.step({ blood: only('cheeks') }, 0.1);
+  const hands = colour.step({ blood: 0, wet: only('hand_l'), sweat: 0.5 }, 0.1);
+  const at = (v, least) => Array.from(v.keys()).filter((i) => v[i] > least);
+  const x = (i) => mesh.points[3 * i];
+  const cheeks = at(red.blood, 0.5);
+  check(
+    'two cheeks flush, and nothing else',
+    cheeks.some((i) => x(i) > 0.02) && cheeks.some((i) => x(i) < -0.02) && cheeks.length < 1500,
+    `${cheeks.length} points`,
+  );
+  check('water stays on the left hand', at(hands.wet, 0.5).length > 100 && at(hands.wet, 0.5).every((i) => x(i) > 0.3));
+  const patches = [Math.min(...hands.sweat), mean(hands.sweat, Array.from(hands.sweat.keys())), Math.max(...hands.sweat)];
+  check(
+    'sweat comes in patches',
+    patches[0] < 0.35 && patches[1] > 0.4 && patches[1] < 0.6 && patches[2] > 0.7,
+    patches.map((v) => v.toFixed(2)).join(', '),
+  );
+  // a finger on the belly
+  const belly = d.one.findIndex(
+    (o, i) => Math.abs(mesh.points[3 * i]) < 0.02 && Math.abs(mesh.points[3 * i + 1] - 1.0) < 0.02 && mesh.normals[3 * i + 2] > 0.8,
+  );
+  colour.press({ at: belly, kpa: 20 });
+  let v = null;
+  for (let k = 0; k < 30; k++) v = colour.step(null, 1 / 30);
+  const pale = v.blood.reduce((n, b) => n + (b < -0.5), 0);
+  check('a finger leaves a pale spot', v.blood[belly] < -0.95 && pale < 400, `${pale} points`);
+  colour.press({ at: belly, kpa: 0 });
+  let back = 0;
+  for (; back < 5 && (v?.blood[belly] ?? 0) < -0.05; back += 1 / 30) v = colour.step(null, 1 / 30) ?? v;
+  check('and the blood is back in about a second', back > 0.7 && back < 1.6, `${back.toFixed(1)} s`);
+  for (let k = 0; k < 60; k++) v = colour.step(null, 1 / 30);
+  check('then it is quiet again', v === null && !colour.touched.size);
+  check('only what has changed is named', Object.keys(colour.step({ blood: 0.5, sweat: 0.5 }, 0.1)).join() === 'blood');
+  let cost = process.threadCpuUsage().user;
+  for (let k = 0; k < 40; k++) colour.step({ blood: k % 2, sweat: k % 2 }, 0.1);
+  cost = (process.threadCpuUsage().user - cost) / 40000;
+  check('two of them cost at most 4 ms, ten times a second', cost < 4, `${cost.toFixed(1)} ms`);
+}
+
 // real movements: the numbers go back to Python, which has worked out the same; and what a moment costs
 const { alex, sam } = people;
 const moves = new Float32Array(cut('moves.bin'));
@@ -191,6 +243,12 @@ await until(() => flesh.at(59 / 30) && flesh.idle);
 const shown = flesh.at(59 / 30);
 const off = most(shown.offset, want.offset, plain.moving);
 check('the worker gives the same, whatever the order of the bones', off < 0.0005, mm(off));
+flesh.moment({ time: 60 / 30, bones: other(alex.stand), values: { blood: 0.4, sweat: 0.2 } });
+await until(() => flesh.idle);
+const looks = flesh.at(60 / 30);
+const { values } = looks;
+check('colour comes along with the skin', Math.abs(values.blood[0] - 0.4) < 0.01 && values.sweat.length === values.blood.length);
+check('once, until it changes', flesh.at(60 / 30).values === null);
 flesh.softness = 2;
 flesh.moment({ time: 0, bones: other(alex.stand) }); // begins anew
 check('begun anew, it stays as it was for a moment', flesh.at(0) === shown);

@@ -1,5 +1,6 @@
 // What lies under the skin of one character, moment by moment: soft parts that hang and swing (tissue.js), chest and belly that grow with the
-// breath, and the normals that belong to the skin as it is then. It runs anywhere, also without a page; flesh.js runs it in a worker.
+// breath, the normals that belong to the skin as it is then, and how red, wet and cold it is (colour.js). It runs anywhere, also without a page; flesh.js runs it in a worker.
+import { Colour } from './colour.js';
 import { read, Tissue } from './tissue.js';
 
 const CLOSE = 0.0003; // metres: a mesh whose points lie further from those of the file on average is another one
@@ -14,6 +15,7 @@ export class Skin {
     this.points = Float32Array.from(points);
     this.home = Float32Array.from(normals);
     this.stirs(faces);
+    this.colour = d.zone_many ? new Colour(d, this.points) : null; // files made before 28 December 2026 have no zones
   }
 
   // The points that can move at all, and the faces round them: the rest of the body keeps its normals.

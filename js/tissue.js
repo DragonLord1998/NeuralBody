@@ -40,7 +40,7 @@ export function read(buffer) {
   const out = { about, shape: {} };
   for (const [k, [kind, at, shape, worth]] of Object.entries(arrays)) {
     const many = shape.reduce((a, b) => a * b, 1);
-    out[k] = new { f: Float32Array, i: Int32Array, h: Int16Array }[kind](buffer, end + at, many);
+    out[k] = new { f: Float32Array, i: Int32Array, h: Int16Array, b: Uint8Array }[kind](buffer, end + at, many);
     if (worth) out[k] = Float32Array.from(out[k], (v) => v * worth);
     out.shape[k] = shape;
   }

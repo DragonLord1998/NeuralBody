@@ -4,12 +4,13 @@
   "python": {
     "neuralbody": {
       "at": "neuralbody",
-      "files": ["__init__.py", "breath.py"]
+      "files": ["__init__.py", "breath.py", "blood.py"]
     }
   },
   "modules": {
     "flesh": "js/flesh.js",
     "skin": "js/skin.js",
+    "colour": "js/colour.js",
     "tissue": "js/tissue.js",
     "fast": "js/fast.js"
   },

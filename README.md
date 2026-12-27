@@ -38,7 +38,8 @@ Each part works alone:
 from neuralbody.muscles import Muscles            # m.step(turns, places, dt); m.active, m.torque, m.mesh(i)
 from neuralbody.breathing import Chest            # Chest(c).set(cubic_metres); .ribs(), .lungs(), .diaphragm()
 from neuralbody.breath import Breath              # Breath(weight).step(work, dt); .litres, .pace; needs NumPy only
-from neuralbody.circulation import Circulation    # Circulation(c).step(work, dt).values
+from neuralbody.blood import Blood                # Blood(weight, height).step(work, dt).values, one number for each zone; needs NumPy only
+from neuralbody.circulation import Circulation    # the same laws for every point: Circulation(c).step(work, dt).values
 from neuralbody.tissue import Tissue              # Tissue(c, use=("belly", "thighs"), softer={"belly": 1.5}).step(matrices, dt)
 ```
 
@@ -54,8 +55,8 @@ python -m neuralbody prepare alex.glb --out alex.flesh       # a few seconds, 0.
 import { createFlesh } from 'https://dragonlord1998.github.io/NeuralBody/js/flesh.js';
 
 const flesh = await createFlesh({ character: 'alex.flesh', points, normals, faces });   // the mesh as in the .glb, in metres
-flesh.moment({ time, bones, air });       // some thirty times a second: seconds, 12 numbers for each bone, litres in the lungs
-const skin = flesh.at(time - 0.04);       // for each picture: { offset, normals }, or null as long as there is nothing yet
+flesh.moment({ time, bones, air, values });   // some thirty times a second: seconds, 12 numbers for each bone, litres in the lungs, colour and sweat
+const skin = flesh.at(time - 0.04);           // for each picture: { offset, normals, values }, or null as long as there is nothing yet
 flesh.softness = 1.5;                     // 1 as this body is, 2 twice as soft, 0.5 half
 ```
 
@@ -73,6 +74,20 @@ breath.litres                             # `air` for the page; breath.asleep, b
 
 lungs = Lungs(engine)                     # or: an engine of NeuralCharacterEngine breathes by it from now on
 ```
+
+**Heartbeat, colour and sweat** come from the same effort as the breath, in one more file with NumPy:
+
+```python
+from neuralbody.blood import Life
+life = Life(engine)                       # instead of Lungs(engine): whoever works hard breathes deeper, the heart beats faster, they flush, then sweat
+message = life.tell()                     # {"air": litres, "beat": 65, "pulse": 0..1, "values": {"blood": [...], "sweat": [...], "wet": [...], "cold": [...]}}
+life.room["air"] = 8                      # degrees C; also "wind" in m/s and "humid" 0..1
+life.blood.wet("hand", 0.5)               # water on both hands; "hand_l" is one, "all" is a shower
+life.blood.press("seat", 8)               # kPa, until it is called with 0
+life.blood.pace = 6                       # sweat takes minutes in life; so it takes a sixth of the time
+```
+
+`Blood(weight, height).step(work, dt)` does it without an engine. Its numbers are for 37 zones (`ZONES`). Give them to `flesh.moment` as `values`, and `flesh.at` gives them back for every point of the character, in the form [NeuralShaders](https://github.com/DragonLord1998/NeuralShaders) takes: `if (skin.values) character.values(skin.values)`. They are there only when something has changed, at most ten times a second. `flesh.press({ at, size, kpa })` is a finger on the skin: a small spot pales, and the blood is back in about a second.
 
 Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it lies in this folder, a minute after every change. `browser.json` names what a page loads from there. [NeuralStudio](https://github.com/DragonLord1998/NeuralStudio) takes its parts that way.
 
@@ -166,7 +181,7 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 - Turning the forearm, moving the shoulder blade, fingers and face have no muscles.
 - Values are worked out for all points, also below painted clothes. Clothes do not keep heat or soak up sweat.
 - The breath is drawn on the skin of the trunk only; the spine does not stretch.
-- Only the soft tissue and the breath have a browser version. Muscles and blood are Python; the demo page plays back what Python worked out.
+- Only the soft tissue, the breath, colour and sweat have a browser version. Muscles are Python; the demo page plays back what Python worked out.
 - The dome of the diaphragm goes farther down in a full breath (40 to 72 mm for 1.5 litres) than most measurements on people.
 
 ## The Neural series
