@@ -53,16 +53,17 @@ class Body:
             self.air = np.einsum("nba,tnb->tna", made, self.chest.table).astype(np.float32)
         self.normal = s.file_normal.astype(np.float32)
 
-    def step(self, turns, places, effort=None, dt=1 / 30, torque=None):
+    def step(self, turns, places, effort=None, dt=1 / 30, torque=None, rests=None):
         """effort: {role: 0..1} how hard an engine says the joints work, or one number 0..1 for the whole body instead of what the muscles burn.
-        torque: of every joint (muscles.JOINTS x 3, Nm in the room) if an engine knows it; pushes and loads are then right too"""
+        torque: of every joint (muscles.JOINTS x 3, Nm in the room) if an engine knows it; pushes and loads are then right too
+        rests: the parts of the body that lie on something, as ("hips", "thigh_l", "thigh_r"), or () for none. None: it is found out"""
         s, c = self.shape, self.character
         turns, places, dt = np.asarray(turns, float), np.asarray(places, float), min(float(dt), 0.25)
         whole = effort if isinstance(effort, (int, float)) else None
         move = np.zeros((len(s.points), 3), np.float32)
         if self.muscles:
             m = self.muscles
-            m.step(turns, places, dt, None if whole is not None else effort, torque, self.breath.helpers())
+            m.step(turns, places, dt, None if whole is not None else effort, torque, self.breath.helpers(), rests)
             self.watts += (self.burnt(dt) - self.watts) * (1 - np.exp(-dt / 2))
             move += (m.lift.astype(np.float32))[:, None] * self.normal
         free = 0.8 * (self.breath.most - self.breath.rest) * OXYGEN  # watts on top of rest, without what oxygen debt adds

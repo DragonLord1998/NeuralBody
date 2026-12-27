@@ -104,6 +104,25 @@ def stand(c, seconds=4.0):
     return build(c, lambda t: Pose(), seconds, "stand")
 
 
+def sit(c, seconds=4.0, high=0.45, back=0.0):
+    """on something so high (metres), the back leaning back by so many radians"""
+    leg, p = c.joints[c.roles["thigh_l"], 1] - c.joints[c.roles["foot_l"], 1], Pose()
+    p.down, p.balance = c.joints[c.roles["hips"], 1] - high - 0.09 * c.tall, 0.0
+    p.lean, p.curl = -back / 2, -back / 2
+    for q in "lr":
+        p.foot[q][2], p.arm[q] = 0.45 * leg, [0.12, 0.35, 0.9]
+    return build(c, lambda t: p, seconds, "sit")
+
+
+def lie(c, seconds=4.0, high=0.5):
+    """on the back, on something so high (metres)"""
+    leg, p = c.joints[c.roles["thigh_l"], 1] - c.joints[c.roles["foot_l"], 1], Pose()
+    p.down, p.balance, p.lean = c.joints[c.roles["hips"], 1] - high - 0.12 * c.tall, 0.0, -np.pi / 2
+    for q in "lr":
+        p.foot[q] = [0.0, high + 0.03 * c.tall - c.joints[c.roles[f"foot_{q}"], 1] + 0.02, 0.99 * leg, -np.pi / 2]
+    return build(c, lambda t: p, seconds, "lie")
+
+
 def squats(c, seconds=6.0, pace=0.4, depth=0.36):
     def pose(t):
         p, s = Pose(), 0.5 - 0.5 * np.cos(2 * np.pi * pace * t)
@@ -250,4 +269,6 @@ def shaken(c, seconds=5.0, seed=0, strong=1.0):
     return build(c, pose, seconds, f"mixed {seed}")
 
 
-ALL = dict(stand=stand, squats=squats, curls=curls, jumps=jumps, walk=walk, run=run, twists=twists, bends=bends, jacks=jacks, shaken=shaken)
+ALL = dict(
+    stand=stand, sit=sit, lie=lie, squats=squats, curls=curls, jumps=jumps, walk=walk, run=run, twists=twists, bends=bends, jacks=jacks, shaken=shaken
+)

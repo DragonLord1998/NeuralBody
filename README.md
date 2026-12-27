@@ -25,7 +25,7 @@ body.room["air"] = 8                     # degrees C
 
 ## What works
 
-- [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler), the floor carries the feet. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker; fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel.
+- [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler). The floor carries the feet; whoever sits or lies is carried by what is under them, which is found from the movement alone. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker; fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel.
 - [x] **Breathing.** Twelve pairs of ribs on their own axes (pump handle above, bucket handle below), a diaphragm, a belly, two closed lungs. Work leaves an oxygen debt that is paid back while the breath calms down; neck and belly muscles help when it is hard.
 - [x] **Circulation.** Heartbeat, two temperatures, blood in the skin of each region, pressed skin, cold, sweat that dries and runs down, water from outside.
 - [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles make the tissue above them firmer. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it.
@@ -103,6 +103,8 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Torque the muscles do not make (standing, squats, curls, twists, side bends, walking) | below 0.25 Nm in nine of ten moments, 0.4 Nm at worst; the squats need up to 131 Nm |
 | Lever arms at rest | biceps 2.6 cm, up to 4.1 when bent; Achilles tendon 4.3; peroneus 3.0 (measured on specimens: 5.3 and 3.1); front of the knee 4.3 |
 | Volume of a muscle over a whole curl | unchanged, while it gets 6 cm shorter |
+| Muscles of somebody who sits, leans back or lies, the most tensed one of the seat, the back and the thighs | 2 to 5, 2 to 12 and 2 to 5 %; if only the feet carried, 100, 13 and 100 % |
+| Who rests, found from the movement alone | in the 120 movements of NeuralMotion, on Alex and on Sam, the 31 that sit or lie, and none of the 89 others |
 | Skin above muscles and tendons | 7.9 mm down to 14.9 mm up |
 | Air breathed in, against growth of the closed skin and of the lungs | 0.5, 1.5 and 2.6 litres: within 0.2 % on all three |
 | Quiet breath | 15 a minute, 0.5 litres, diaphragm 13 to 24 mm, skin 6 to 8 mm |
@@ -179,6 +181,7 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 - The volume of the body is not kept exactly while soft parts swing: up to 1.0 % off in the jumping test on Alex (the simulation itself: up to 0.4 %, in jumping jacks and running). The test allows 1.5 %.
 - Soft parts do not touch each other or a chair: the simulation knows no contact. Deep folds of the belly are only roughly right.
 - Only the feet carry weight. Somebody who sits, lies or leans needs torques from an engine (`body.step(..., torque=...)`).
+- What somebody rests on is guessed: broad things under the hips, thighs, back, head and arms that lie low or lean back. Elbows on a table or a hand on a rail are not noticed; `rests=` tells it which parts lie on something.
 - Hard landings ask for more than the knee muscles have; they are then all tensed, and the rest is missing.
 - Turning the forearm, moving the shoulder blade, fingers and face have no muscles.
 - Values are worked out for all points, also below painted clothes. Clothes do not keep heat or soak up sweat.

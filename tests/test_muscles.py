@@ -85,6 +85,44 @@ def test_muscles_make_the_torques():
             assert -8 <= skin.min() and skin.max() <= 25  # muscles at most 15 mm; the thin lines of tendons come on top
 
 
+PLACES = dict(seat=("gluteus maximus",), back=("back", "multifidus"), thighs=("semimem", "semiten", "biceps fem", "adductor", "rectus fem", "vastus"))
+
+
+def test_who_rests_needs_no_muscles():
+    """a chair, a bed or the back of a sofa carries what lies on it, and nobody has to say that it is there"""
+    for c in (sam(), heavy(), alex()):
+        for name, motion in (("sits", movements.sit(c, 3.0)), ("leans back", movements.sit(c, 3.0, back=0.4)), ("lies", movements.lie(c, 3.0))):
+            new, feet, told, seen = Muscles(c), Muscles(c), Muscles(c), []
+            parts = SEGMENTS if name == "lies" else ("hips", *(f"{k}_{q}" for k in ("thigh", "shin", "foot") for q in "lr"))
+            for turns, places in frames(c, motion, 30):
+                new.step(turns, places, 1 / 30), feet.step(turns, places, 1 / 30, rests=()), told.step(turns, places, 1 / 30, rests=parts)
+            for m in (feet, new, told):
+                seen.append({k: max(m.active[i] for i, n in enumerate(m.names) if n.startswith(v)) for k, v in PLACES.items()})
+            of = ", ".join(f"{k} {100 * seen[0][k]:.0f} before, {100 * seen[1][k]:.0f} now" for k in PLACES)
+            print(f"{who(c)} {name}: {of} (% of what the most tensed muscle there has)")
+            d = new.dynamics
+            assert d.rests > 0.99 and max(seen[1]["seat"], seen[1]["thighs"], seen[2]["seat"], seen[2]["thighs"]) < 0.08
+            assert seen[1]["back"] < (0.3 if name == "sits" else 0.1)
+            assert abs(d.carried.sum() / (9.81 * d.mass.sum()) - 1) < 0.02, "what lies under the body carries all of it"
+
+
+def test_who_moves_is_carried_by_the_feet():
+    """nothing changes for those who stand, squat, jump, walk or run; and whoever gets up stands on the feet at once"""
+    for c in (sam(), alex()):
+        for name in ("stand", "squats", "jumps", "walk", "run"):
+            d, feet = Dynamics(c), Dynamics(c)
+            for turns, places in frames(c, movements.ALL[name](c, 4.0), 30):
+                assert np.array_equal(d.step(turns, places, 1 / 30), feet.step(turns, places, 1 / 30, rests=())), name
+        d = Dynamics(c)
+        for turns, places in frames(c, movements.sit(c, 2.0), 30):
+            d.step(turns, places, 1 / 30)
+        seconds, steps = 0, frames(c, movements.stand(c, 2.0), 30)
+        while d.rests:
+            d.step(*next(steps), 1 / 30)
+            seconds += 1 / 30
+        assert seconds < 1
+
+
 def test_hard_breathing():
     """neck and belly help to breathe; the others only hold against them, on both skeletons (Alex bends its chest much higher up than Sam)"""
     for c in (sam(), alex()):

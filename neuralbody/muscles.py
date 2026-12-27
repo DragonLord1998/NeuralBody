@@ -238,11 +238,15 @@ class Muscles:
         return self.meat_stand * (1 + 0.5 * np.tanh(long / 0.5))  # softly: never shorter than half, never longer than one and a half
 
     # ---- once a picture ----
-    def step(self, turns, places, dt, effort=None, torque=None, extra=None):
+    def step(self, turns, places, dt, effort=None, torque=None, extra=None, rests=None):
         """effort: {role: 0..1} from an engine that knows more (pushes, loads): the muscles round these joints get at least so firm.
-        torque: of every joint, if somebody else worked it out. extra: {muscle without side: activation}, as for heavy breathing"""
+        torque: of every joint, if somebody else worked it out. extra: {muscle without side: activation}, as for heavy breathing
+        rests: the parts that lie on something, see Dynamics.step"""
         if torque is None:
-            torque = self.dynamics.step(turns, places, dt)
+            torque = self.dynamics.step(turns, places, dt, rests)
+            if effort and self.dynamics.rests:
+                held = dict(zip(JOINTS, self.dynamics.held))
+                effort = {j: v * (1 - held.get(j, 0)) for j, v in effort.items()}
         P, f, line = self.ways(turns, places)
         L, w = self.lever(turns, places, P, f)
         need = np.einsum("na,na->n", w, torque[self.way_joint])
@@ -259,7 +263,8 @@ class Muscles:
         if effort:
             low = np.maximum(low, self.asked(effort, A, size))
         low = np.minimum(low, 0.9)
-        a, self.guess = share(A / size[:, None], need / size, low, self.power, guess=self.guess)
+        slack = self.dynamics.rests * TONE * A.sum(1)  # in somebody who rests, ligaments hold against the tone, not the weaker muscle across
+        a, self.guess = share(A / size[:, None], (need + slack) / size, low, self.power, guess=self.guess)
         k = np.where(a > self.active, 1 - np.exp(-dt / RISE), 1 - np.exp(-dt / FALL))
         self.active = self.active + k * (a - self.active)
         self.asked_for, self.torque, self.made, self.levers, self.holds = a, need, A @ a, L, P
