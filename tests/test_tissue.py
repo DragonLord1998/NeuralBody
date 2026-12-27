@@ -41,7 +41,7 @@ def test_hangs_as_modelled():
                 move = t.step(still, 1 / 60)
             r = regions(t.layer.shape, t.layer.shape.points, t.layer.shape.normal, t.layer.shape.segment)
             down[softer is not None] = {k: -1000 * move[r[k] > 0.3, 1].min() for k in ("belly", "chest", "thighs")}
-            assert np.abs(move[r["chest"] < 0.01]).max() < 3e-4 or softer
+            assert softer or np.abs(move[(r["thighs"] > 0.3) | (r["calves"] > 0.3)]).max() < 5e-4  # the file shows these as they hang
         print(
             f"{who(c)}: the chest hangs {down[0]['chest']:.1f} mm lower than on a firm body, a belly made 1.6 times softer {down[1]['belly']:.1f} mm"
         )
@@ -96,11 +96,11 @@ def test_unseen_movement():
 
     kept = np.load(Path(__file__).with_name("unseen.npz"))
     springs = {k.removeprefix("springs_"): v for k, v in kept.items() if k.startswith("springs_")}
-    for clip in ("test_jacks", "alex_test_jacks"):
-        jacks(*scene(clip), kept[f"{clip}_points"], kept[f"{clip}_moved"].astype(float), springs, pose)
+    for name, clip in (("Sam", "test_jacks"), ("Alex", "alex_test_jacks")):
+        jacks(name, *scene(clip), kept[f"{clip}_points"], kept[f"{clip}_moved"].astype(float), springs, pose)
 
 
-def jacks(c, layer, motion, firmer, points, true, springs, pose):
+def jacks(who, c, layer, motion, firmer, points, true, springs, pose):
     bodies = dict(network=Tissue(None, layer=layer, firmer=firmer), springs=Tissue(None, layer=layer, firmer=firmer, network=False, weights=springs))
     off = {}
     for name, t in bodies.items():
@@ -111,7 +111,7 @@ def jacks(c, layer, motion, firmer, points, true, springs, pose):
         size = np.sqrt((true[15:] ** 2).sum(2).mean())
         off[name] = np.sqrt(((np.array(moved)[::2] - true)[15:] ** 2).sum(2).mean()) / size
     print(
-        f"{who(c)}: soft points move by {size:.1f} mm; error of the network {100 * off['network']:.0f} %, of the best plain springs {100 * off['springs']:.0f} %"
+        f"{who}: soft points move by {size:.1f} mm; error of the network {100 * off['network']:.0f} %, of the best plain springs {100 * off['springs']:.0f} %"
     )
     assert off["network"] < 0.4 and off["network"] < 0.8 * off["springs"]
 

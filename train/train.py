@@ -89,8 +89,9 @@ class Model(torch.nn.Module):
         h = torch.relu(torch.cat((h, (m["near"] @ h).reshape(len(h), -1), m["up"] @ c), 1) @ w["near"] + w["near_start"])
         return h @ w["out"]
 
-    def run(self, clip, at, steps, flip=0, noise=0.0, network=True, dice=None):
-        """goes on alone from moment `at` for so many steps -> steps x points x 3"""
+    def run(self, clip, at, steps, flip=0, noise=0.0, network=True, quiet=0):
+        """goes on alone from moment `at` for so many steps -> steps x points x 3.
+        quiet: nothing pulls any more after `at` but a steady load; so many steps go by before the ones that count"""
         m = clip.m[flip]
         s = torch.tensor([1.0, -1.0 if flip else 1.0, 1.0])
         a, b, c = springs(clip.own, _tune(clip.static, self.w, torch), torch)
@@ -102,16 +103,18 @@ class Model(torch.nn.Module):
             off = noise * z * torch.randn_like(u[0])
             u = [q + off * (1 + 0.15 * torch.randn(1)) for q in u]
         out = []
-        for k in range(1, steps + 1):
-            f = [clip.load[max(at + k - q, 0)] * s for q in range(3)]
-            base = a * u[0] + b * u[1] + c * f[0]
-            new = base
-            if network:
-                seen = torch.cat((u[0] / z, (u[0] - u[1]) / z, (u[1] - u[2]) / z, (base - u[0]) / z, *f), 1)
-                new = base + (self.correct(seen, known, m) - still) * z
-            new = held(new, clip.most, torch)
+        for k in range(1 - quiet, steps + 1):
+            f = [clip.load[0 if quiet else max(at + k - q, 0)] * s for q in range(3)]
+            with torch.set_grad_enabled(k > 0 and torch.is_grad_enabled()):
+                base = a * u[0] + b * u[1] + c * f[0]
+                new = base
+                if network:
+                    seen = torch.cat((u[0] / z, (u[0] - u[1]) / z, (u[1] - u[2]) / z, (base - u[0]) / z, *f), 1)
+                    new = base + (self.correct(seen, known, m) - still) * z
+                new = held(new, clip.most, torch)
             u = [new, u[0], u[1]]
-            out.append(new * s)
+            if k > 0:
+                out.append(new * s)
         return torch.stack(out)
 
 
@@ -194,6 +197,10 @@ def main():
                 fast = (off[1:] - off[:-1]).square().sum(2).mean() / ((true[1:] - true[:-1]) * 1000).square().sum(2).mean().add(0.05)
                 o.zero_grad()
                 (loss + 0.3 * fast).backward()
+                if net and n % 4 == 0:  # two seconds after the last movement nothing may go on trembling, not even a few points
+                    u = m.run(c, at, 6, flip, quiet=120) * 1000
+                    speed = (u[1:] - u[:-1]).square().sum(2).mean(0).topk(20).values.mean()  # mm a step
+                    (0.2 * torch.log1p(speed / 0.05**2)).backward()
                 torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
                 o.step()
                 if net:

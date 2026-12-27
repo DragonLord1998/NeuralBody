@@ -304,7 +304,7 @@ CLIPS = dict(
     test_jacks=("sam", "jacks", {}, 3.5), test_run=("heavy", "run", dict(pace=1.15), 3.5),
     alex_test_jacks=("alex", "jacks", {}, 3.5), alex_test_run=("alex", "run", dict(pace=1.15), 3.5),
     alex_jumps=("alex", "jumps", {}, 3.5), alex_mixed_0=("alex", "shaken", dict(seed=10), 4.0), alex_run=("alex", "run", dict(pace=0.95), 3.5),
-    alex_stop=("alex", "jumps", dict(pace=1.7, still=(1.35, 2.7)), 3.0), alex_mixed_1=("alex", "shaken", dict(seed=11, strong=1.4), 4.0),
+    alex_stop=("alex", "jumps", dict(pace=1.7, still=(1.35, 2.7)), 3.0), alex_mixed_1=("alex", "shaken", dict(seed=11), 4.0),
     alex_walk=("alex", "walk", {}, 3.5), alex_twists=("alex", "twists", dict(pace=0.8), 3.0), alex_squats=("alex", "squats", dict(pace=0.8), 3.0),
     alex_mixed_2=("alex", "shaken", dict(seed=12, strong=1.2, still=(1.5, 2.6)), 3.6),
     test_mixed=("small", "shaken", dict(seed=100, strong=1.3), 4.0), stop_1=("heavy", "jumps", dict(pace=1.7, still=(1.35, 2.7)), 3.0),
@@ -368,6 +368,9 @@ def main():
         c, layer, motion, firmer = scene(name)
         flesh = Flesh(c, layer, firmer)
         bones, moved, left = play(c, motion, flesh)
+        if left > 0.03:  # shaken harder than the solver can follow: nothing to learn from
+            print(f"{name}: left out, forces do not fit ({left:.2f})", flush=True)
+            continue
         np.savez_compressed(folder / f"part_{name}.npz", bones=bones, moved=moved, firmer=firmer.astype(np.float32), left=left)
         (folder / f"part_{name}.npz").rename(folder / f"{name}.npz")
         print(
