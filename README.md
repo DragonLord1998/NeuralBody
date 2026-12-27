@@ -159,7 +159,7 @@ Facts and figures:
 - Sweat of each region: [Taylor and Machado-Moreira 2013](https://doi.org/10.1186/2046-7648-2-4). Highest heartbeat for an age: [Tanaka et al. 2001](https://doi.org/10.1016/s0735-1097(00)01054-8), and how it calms down: [Wang et al. 2006](https://doi.org/10.1109/iembs.2006.259568). Pressed skin: [Schriger and Baraff 1988](https://doi.org/10.1016/s0196-0644(88)80675-9). Warmth: the two-node model of Gagge, Fobelets and Berglund 1986
 - Fat from height and weight: [Deurenberg et al. 1991](https://doi.org/10.1079/bjn19910073). Heat of tensed muscle: [Umberger et al. 2003](https://doi.org/10.1080/1025584031000091678)
 
-Where the muscles run, how firm flesh is, how fat is spread and how strongly each place flushes are our own estimates.
+Where the muscles run, how firm flesh is, how fat is spread and how strongly each place flushes are our own estimates. That goes for the chest too: 500 Pa (shear modulus) in front of the chest muscle is our choice, because published values lie far apart.
 
 ## Licence
 
