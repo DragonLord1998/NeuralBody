@@ -26,6 +26,7 @@ SEEN = 21  # numbers that say how it moves
 WEIGHTS = Path(__file__).with_name("tissue.npz")  # the network
 SPRINGS = Path(__file__).with_name("springs.npz")  # the best springs without a network
 NETWORK = True  # what is used if nobody asks for anything else
+EVEN = 0.020  # metres over which the skin above the points is evened out; without it, coarse skin turns over in a jump
 MANY = 8  # steps for one picture at most
 
 
@@ -143,7 +144,7 @@ class Tissue:
         self.hold = np.broadcast_to(np.asarray(firmer, float), (self.net.n,)) / self.layer.softer
         self.anchors = Anchors(self.layer, self.hold)
         self.frame = self.layer.frame.astype(np.float32)
-        self.lay = self.layer.spread()
+        self.lay = self.layer.spread(EVEN)
         self.tense(1.0)
         self.clear()
 

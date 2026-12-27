@@ -68,6 +68,24 @@ def test_moves_and_settles():
         assert 0.004 < big < 0.12 and np.abs(grown).max() < 0.015 and rest < 5e-5
 
 
+def test_skin_does_not_fold():
+    """in a jump hardly a face of the skin turns over against how it lay before"""
+    for c, apart in ((heavy(), 0.020), (alex(), 0.020), (alex(), 0.0105)):
+        t = Tissue(c, apart=apart)
+        s, turned, plain = t.layer.shape, [], []
+        out = lambda x: np.cross(x[s.faces[:, 1]] - x[s.faces[:, 0]], x[s.faces[:, 2]] - x[s.faces[:, 0]])
+        still, stretched = out(s.points), t.layer.spread()
+        for k, (turns, places) in enumerate(frames(c, movements.jumps(c, 1.0))):
+            move = t.step(c.matrices(turns, places), 1 / 60)
+            if k % 3 == 0:
+                turned.append(((out(s.points + move) * still).sum(1) < 0).sum())
+                plain.append(((out(s.points + stretched @ t.moved) * still).sum(1) < 0).sum())
+        print(
+            f"{who(c)}, points {1000 * apart:.1f} mm apart: at most {max(turned)} of {len(s.faces)} faces turn over, {max(plain)} if skin is not evened out"
+        )
+        assert max(turned) <= 12 and max(turned) <= max(plain)
+
+
 def test_never_runs_away():
     c, dice = alex(), np.random.default_rng(0)
     t = Tissue(c)

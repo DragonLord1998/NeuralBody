@@ -64,5 +64,18 @@ def test_rate_depth_debt():
     assert abs(calm[0] - rest[0]) < 1 and calm[2] < 0.01
 
 
+def test_deeper_and_faster():
+    """from rest to the most this body can do, no breath gets slower or shallower, and a walk already shows in both"""
+    for weight, scale in ((50, 0.9), (70, 1.0), (95, 1.1)):
+        b, all_of_it = Breath(weight, scale), []
+        for hard in np.linspace(0, 1, 21):
+            b._pattern(b.rest + hard * (b.most - b.rest))
+            all_of_it.append((b.rate, 1000 * b.depth))
+        rate, depth = np.array(all_of_it).T
+        print(f"{weight} kg: breaths a minute {', '.join(f'{v:.0f}' for v in rate[::5])}; litres {', '.join(f'{v:.2f}' for v in depth[::5])}")
+        assert (np.diff(rate) >= 0).all() and (np.diff(depth) > 0).all()
+        assert 1.3 * rate[0] < rate[4] < 1.7 * rate[0] and rate[-1] <= 60 and depth[-1] < 1.02 * 2.2 * scale**3
+
+
 if __name__ == "__main__":
     run(globals())

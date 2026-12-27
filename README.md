@@ -61,11 +61,13 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Skin above muscles and tendons | 7.9 mm down to 14.9 mm up |
 | Air breathed in, against growth of the closed skin and of the lungs | 0.5, 1.5 and 2.6 litres: within 0.2 % on all three |
 | Quiet breath | 15 a minute, 0.5 litres, diaphragm 13 to 24 mm, skin 6 to 8 mm |
-| After fifteen minutes at 80 % | 48 breaths a minute of 2.1 litres, calm again after about 15 minutes |
+| Breath at a fifth, half and all of the most a body can do for minutes | 22, 28 and 55 a minute of 1.0, 1.5 and 2.2 litres. How the air is shared between deeper and faster is our own choice |
+| After fifteen minutes at 80 % | 40 breaths a minute of 2.1 litres, 17 of 0.6 two minutes later, calm again after five |
 | Fifteen minutes at 80 % | 168 beats, core 37.9 °C, 0.35 litres of sweat an hour |
 | Pressed skin is back after | 1.2 s, 2.4 s in the cold (measured on people: 1.0 to 1.2 s, 2.9 s) |
-| Soft tissue, jumping | up to 94 mm on Alex, 30 mm on the heavier Sam; 3 s after landing it moves by less than 0.01 mm a step |
-| Volume of the whole body while soft parts swing (jumping) | within 1.0 % on Alex, 0.5 % on the heavier Sam |
+| Soft tissue, jumping | up to 91 mm on Alex, 28 mm on the heavier Sam; 3 s after landing it moves by less than 0.01 mm a step |
+| Volume of the whole body while soft parts swing (jumping) | within 0.9 % on Alex, 0.6 % on the heavier Sam |
+| Skin that turns over in a jump | at most 7 of 42,447 faces on Alex, none on the heavier Sam; it was 71 and 2 before the skin was evened out over 20 mm |
 | Standing still | the chest hangs 17 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
 | Python and browser version | the same to 0.001 mm |
 
@@ -73,14 +75,16 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 
 | | Springs alone | With the network |
 | --- | --- | --- |
-| Sam, jumping jacks | 45 and 46 % | 30 and 30 % |
-| Heavier Sam, running | 40 and 41 % | 26 and 28 % |
-| Alex, jumping jacks | 43 and 44 % | 24 and 27 % |
-| Alex, running | 48 and 48 % | 25 and 26 % |
-| Sam, jumping jacks, points 20 mm apart | 48 and 47 % | 37 and 33 % |
-| Alex, jumping jacks, points 20 mm apart | 45 and 45 % | 28 and 35 % |
+| Sam, jumping jacks | 44 and 44 % | 30 and 29 % |
+| Heavier Sam, running | 37 and 38 % | 25 and 26 % |
+| Alex, jumping jacks | 43 and 43 % | 22 and 25 % |
+| Alex, running | 47 and 47 % | 23 and 25 % |
+| Sam, jumping jacks, points 20 mm apart | 46 and 45 % | 37 and 33 % |
+| Alex, jumping jacks, points 20 mm apart | 45 and 45 % | 26 and 32 % |
 
-The points are strewn at random. With seven nets of points (four 11 mm, three 20 mm apart) in all four cases, the network was between 23 and 37 % off and the springs between 38 and 49 %; the network was better on both sides every time.
+The 20 mm over which the skin is evened out were chosen on these same clips, out of four widths, as the widest that made no body worse; the network itself has not seen them.
+
+The points are strewn at random. Before the skin was evened out, with seven nets of points (four 11 mm, three 20 mm apart) in all four cases, the network was between 23 and 37 % off and the springs between 38 and 49 %; the network was better on both sides every time.
 
 **Time for one picture at 30 pictures a second** (two steps), in ms of one core of an Intel i3-8130U, a laptop processor of 2018. Quiet: little else was running. Busy: training and other work ran beside it.
 

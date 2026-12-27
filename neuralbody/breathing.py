@@ -17,6 +17,7 @@ from .shape import SEGMENTS, measure, ramp, volume
 
 QUIET = 0.5e-3  # cubic metres, a breath at rest of a person of 1.70 m
 FULL = 2.8e-3  # what can go in on top of a quiet breath out (inspiratory capacity, 1.70 m)
+DEEPER = 0.65  # with twice the air, breaths are 2 ** 0.65 times as deep and 2 ** 0.35 times as fast; our own choice
 RIBS_SHARE = 0.45  # of a quiet breath is made by the ribs, the rest by the diaphragm; deep breaths use the ribs more
 # 0 to 1 for ribs 1 to 12: how much a rib swings like a pump and like a bucket
 PUMP = np.array([0.75, 1.0, 1.0, 0.95, 0.85, 0.72, 0.60, 0.48, 0.38, 0.30, 0.2, 0.1])
@@ -222,8 +223,8 @@ class Breath:
     """How somebody breathes, from how hard the muscles work.
 
     Work needs oxygen at once, but heart and lungs follow slowly (tau 35 s). What is missing meanwhile is a debt; it is paid back afterwards, a
-    quick part (tau 50 s) and a slow one (15 min). Air follows oxygen: 25 litres for one of oxygen, more when the work is hard. Deeper breaths
-    come first; once a breath takes half of what fits, faster ones follow.
+    quick part (tau 50 s) and a slow one (15 min). Air follows oxygen: 25 litres for one of oxygen, more when the work is hard. Breaths get
+    deeper and faster from the start, a little more of the one than of the other; once a breath takes half of what fits, only faster.
 
     step(power, dt)   power: watts the muscles burn, or work as 0..1 of the most this body can do for minutes
     air               cubic metres in the lungs on top of a quiet breath out
@@ -247,10 +248,12 @@ class Breath:
     def _pattern(self, oxygen):
         hard = np.clip((oxygen - self.rest) / (self.most - self.rest), 0, 1.15)
         self.hard = float(hard)
-        ventilation = 1.3e-3 / 60 * self.size + 26 * oxygen * (1 + 0.55 * max(0.0, hard - 0.55) / 0.45)  # cubic metres of air a second
+        dead = 1.3e-3 / 60 * self.size
+        ventilation = dead + 26 * oxygen * (1 + 0.55 * max(0.0, hard - 0.55) / 0.45)  # cubic metres of air a second
         small, big = QUIET * self.size, 0.5 * (FULL + 1.6e-3) * self.size
-        # deeper first, then faster
-        depth = small + (big - small) * (1 - np.exp(-3.2 * hard))
+        # deeper and faster from the start; once a breath takes half of what fits, only faster
+        depth = small * (ventilation / (dead + 26 * self.rest)) ** DEEPER
+        depth /= (1 + (depth / big) ** 8) ** (1 / 8)
         self.rate, self.depth = float(np.clip(60 * ventilation / depth, 8, 60)), float(depth)
         self.strain = float(ramp(hard, 0.35, 0.95))
 

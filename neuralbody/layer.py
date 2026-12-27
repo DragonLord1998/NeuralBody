@@ -3,7 +3,7 @@
 The slow simulation (train/simulate.py) and the small network that learned from it (tissue.py) both stand on this."""
 
 import numpy as np
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_matrix, diags
 from scipy.spatial import cKDTree
 
 from .shape import NEXT, SEGMENTS, bars, measure, ramp
@@ -197,10 +197,27 @@ class Layer:
         self.fat = np.minimum(self.fat, 0.6 * self.depth)
         self.inward = inward
 
-    def spread(self):
-        """a thin matrix: ways of the layer's points -> ways of all points of the closed skin"""
-        rows = np.repeat(self.skin, self.of.shape[1])
-        return csr_matrix((self.share.ravel().astype(np.float32), (rows, self.of.ravel())), (len(self.shape.points), len(self.points)))
+    def spread(self, even=0.0):
+        """a thin matrix: ways of the layer's points -> ways of all points of the closed skin. even: metres over which every point of the skin goes
+        along with those round it (along the skin, so not from one side of a fold to the other)"""
+        rows, n = np.repeat(self.skin, self.of.shape[1]), len(self.shape.points)
+        a = csr_matrix((self.share.ravel(), (rows, self.of.ravel())), (n, len(self.points)))
+        if even > 0:
+            f = self.shape.faces
+            i, k = np.concatenate((f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]])).T
+            moves = np.diff(a.indptr) > 0
+            edge = np.linalg.norm(self.shape.points[i] - self.shape.points[k], axis=1)[moves[i] & moves[k]]
+            next_to = csr_matrix((np.ones(2 * len(i)), (np.r_[i, k], np.r_[k, i])), (n, n))
+            next_to.data[:] = 1
+            some = 0.6  # of its way a point takes from its neighbours, each time
+            mix = diags(some / np.maximum(np.diff(next_to.indptr), 1)) @ next_to + diags(np.full(n, 1 - some))
+            for _ in range(max(1, round(2 * even**2 / (some * (edge**2).mean())))):
+                a = mix @ a
+            whole = np.asarray(a.sum(1)).ravel()
+            a.data[a.data < 0.01] = 0  # what hardly counts only costs time
+            a.eliminate_zeros()
+            a = diags(whole / np.maximum(np.asarray(a.sum(1)).ravel(), 1e-9)) @ a
+        return a.astype(np.float32).tocsr()
 
     def deep_chest(self):
         """how many times softer the chest is than the table says. What is deeper there than muscle is fat and gland. Both are taken as
