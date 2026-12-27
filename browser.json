@@ -11,6 +11,8 @@
     "flesh": "js/flesh.js",
     "skin": "js/skin.js",
     "colour": "js/colour.js",
+    "water": "js/water.js",
+    "muscles": "js/muscles.js",
     "tissue": "js/tissue.js",
     "fast": "js/fast.js"
   },

@@ -1,8 +1,14 @@
 // What lies under the skin of one character, moment by moment: soft parts that hang and swing (tissue.js), chest and belly that grow with the
-// breath, the normals that belong to the skin as it is then, and how red, wet and cold it is (colour.js). It runs anywhere, also without a page; flesh.js runs it in a worker.
+// breath, muscles that swell (muscles.js), the normals that belong to the skin as it is then, and how red, wet and cold it is (colour.js). It runs
+// anywhere, also without a page; flesh.js runs it in a worker.
 import { Colour } from './colour.js';
+import { Muscles } from './muscles.js';
 import { read, Tissue } from './tissue.js';
 
+const PIECE = 700; // points of the skin above muscles whose normals are worked out together
+const SEEN = 0.005; // a change of the skin below that needs no new normals, as part of the distance to the next point: at most about half a degree
+const FINE = 0.0002; // metres: points closer than this count as so far apart
+const COMES = 0.4; // seconds in which the muscles come when they are switched on, and go
 const CLOSE = 0.0003; // metres: a mesh whose points lie further from those of the file on average is another one
 
 export class Skin {
@@ -14,7 +20,11 @@ export class Skin {
     this.tissue = new Tissue(d);
     this.points = Float32Array.from(points);
     this.home = Float32Array.from(normals);
+    this.muscles = d.thick_many ? new Muscles(d) : null; // nor muscles
+    this.flexes = Boolean(this.muscles); // switch them off here
+    this.much = this.flexes ? 1 : 0;
     this.stirs(faces);
+    if (this.muscles) this.swells(faces);
     this.colour = d.zone_many ? new Colour(d, this.points) : null; // files made before 28 December 2026 have no zones
   }
 
@@ -41,9 +51,64 @@ export class Skin {
     this.flat = this.normals(this.x).slice(); // the normals of a file are smoother than those of its faces: only what changes is added to them
   }
 
+  // The points above muscles, in pieces: most of them are at rest most of the time, and then keep their normals
+  swells(faces) {
+    const { d, n } = this;
+    const { one } = d;
+    const many = d.thick_many.length;
+    const lifts = Uint8Array.from(d.thick_many, (k) => (k ? 1 : 0));
+    for (const o of d.cord_at) lifts[o] = 1;
+    const all = Uint32Array.from({ length: n }, (_, i) => i);
+    this.lifted = all.filter((i) => lifts[one[i]]);
+    // which way the closed skin rises
+    this.out = new Float32Array(3 * many);
+    const flat = this.normals(this.points, { faces, turning: all, turned: new Float32Array(3 * n) });
+    one.forEach((o, i) => this.out.set(flat.subarray(3 * i, 3 * i + 3), 3 * o));
+    // those that turn with them, without those whose normals are new at every moment anyway
+    const soft = new Uint8Array(many);
+    for (const i of this.turning) soft[one[i]] = 1;
+    const near = new Uint8Array(many);
+    const next = new Float32Array(many).fill(Infinity); // how far it is to the next point; the mesh is a hundred times finer at the lips than on a thigh
+    for (let f = 0; f < faces.length; f += 3) {
+      const corners = [one[faces[f]], one[faces[f + 1]], one[faces[f + 2]]];
+      if (!corners.some((o) => lifts[o])) continue;
+      for (let k = 0; k < 3; k++) {
+        const [o, u] = [corners[k], corners[(k + 1) % 3]];
+        near[o] = soft[o] ? 0 : 1;
+        const [a, b] = [3 * faces[f + k], 3 * faces[f + ((k + 1) % 3)]];
+        const long = Math.max(FINE, Math.hypot(...[0, 1, 2].map((q) => this.points[a + q] - this.points[b + q])));
+        next[o] = Math.min(next[o], long);
+        next[u] = Math.min(next[u], long);
+      }
+    }
+    const list = Array.from(near.keys()).filter((o) => near[o]);
+    list.sort((a, b) => d.rides[a] - d.rides[b] || a - b);
+    const piece = new Int16Array(many).fill(-1);
+    list.forEach((o, k) => (piece[o] = Math.floor(k / PIECE)));
+    const parts = Array.from({ length: Math.ceil(list.length / PIECE) }, () => ({ faces: [], turning: [] }));
+    for (let f = 0; f < faces.length; f += 3) {
+      const three = [faces[f], faces[f + 1], faces[f + 2]];
+      for (const k of new Set(three.map((i) => piece[one[i]]))) if (k >= 0) parts[k].faces.push(...three);
+    }
+    for (const i of all) if (piece[one[i]] >= 0) parts[piece[one[i]]].turning.push(i);
+    this.pieces = parts.map((p, k) => {
+      const closed = Uint32Array.from(list.slice(k * PIECE, (k + 1) * PIECE));
+      const made = { faces: Uint32Array.from(p.faces), turning: Uint32Array.from(p.turning), closed, was: new Float32Array(closed.length) };
+      const fine = Float32Array.from(closed, (o) => 1 / next[o]);
+      const turned = this.normals(this.points, { ...made, turned: this.turned });
+      return {
+        ...made,
+        fine,
+        turned: this.turned,
+        flat: Float32Array.from({ length: 3 * p.turning.length }, (_, i) => turned[3 * p.turning[(i / 3) | 0] + (i % 3)]),
+      };
+    });
+    this.calm = this.home.slice(); // the normals of the points above muscles alone, as they were last worked out
+  }
+
   // normals of the points that can turn, from the faces
-  normals(x) {
-    const { faces, sum, turning, turned } = this,
+  normals(x, { faces, turning, turned } = this) {
+    const { sum } = this,
       { one } = this.d;
     sum.fill(0);
     for (let f = 0; f < faces.length; f += 3) {
@@ -59,8 +124,8 @@ export class Skin {
         nx = uy * vz - uz * vy,
         ny = uz * vx - ux * vz,
         nz = ux * vy - uy * vx;
-      for (let k = 0; k < 3; k++) {
-        const o = 3 * one[faces[f + k]];
+      for (let k = f; k < f + 3; k++) {
+        const o = 3 * one[faces[k]];
         sum[o] += nx;
         sum[o + 1] += ny;
         sum[o + 2] += nz;
@@ -78,25 +143,59 @@ export class Skin {
   }
 
   // One moment. bones: J x 12 in the order of `names`, dt: seconds since the last one, air: litres in the lungs on top of a quiet breath out.
+  // more: what the muscles want to know, see `step` in muscles.js
   // -> { offset, normals }, three numbers for each point: the offset is added to the points of the file before the bones move them
-  step(bones, dt, air = 0, offset = new Float32Array(3 * this.n), normals = new Float32Array(3 * this.n)) {
+  step(bones, dt, air = 0, offset = new Float32Array(3 * this.n), normals = new Float32Array(3 * this.n), more) {
     const { moving, turning, points, x, flat, home } = this;
     offset.set(this.tissue.step(bones, dt));
     this.breathe(air, offset);
+    this.flex(bones, dt, offset, more);
     for (let k = 0; k < moving.length; k++) for (let i = 3 * moving[k], e = i + 3; i < e; i++) x[i] = points[i] + offset[i];
     const turned = this.normals(x);
-    normals.set(home);
-    for (let k = 0; k < turning.length; k++) {
-      const i = 3 * turning[k],
-        nx = home[i] + turned[i] - flat[i],
-        ny = home[i + 1] + turned[i + 1] - flat[i + 1],
-        nz = home[i + 2] + turned[i + 2] - flat[i + 2],
-        l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
-      normals[i] = nx * l;
-      normals[i + 1] = ny * l;
-      normals[i + 2] = nz * l;
-    }
+    normals.set(this.calm ?? home);
+    for (let k = 0; k < turning.length; k++) mixed(home, turned, flat, normals, 3 * turning[k], 3 * turning[k]);
     return { offset, normals };
+  }
+
+  // the skin above muscles rises along its normals
+  flex(bones, dt, offset, more) {
+    const { muscles, flexes, points, x } = this;
+    if (!muscles || (!flexes && !this.much && !this.rises)) return;
+    this.much = Math.min(Math.max(this.much + (flexes ? dt : -dt) / COMES, 0), 1);
+    const lift = muscles.step(bones, dt, more);
+    if (this.much < 1) for (let o = 0; o < lift.length; o++) lift[o] *= this.much;
+    const { one } = this.d;
+    const { out, lifted } = this;
+    const quiet = muscles.quiet || !this.much;
+    if (quiet && !this.rises) return;
+    for (let k = 0; k < lifted.length; k++) {
+      const i = 3 * lifted[k];
+      const o = one[lifted[k]];
+      const up = lift[o];
+      if (up) {
+        offset[i] += up * out[3 * o];
+        offset[i + 1] += up * out[3 * o + 1];
+        offset[i + 2] += up * out[3 * o + 2];
+      }
+      x[i] = points[i] + offset[i];
+      x[i + 1] = points[i + 1] + offset[i + 1];
+      x[i + 2] = points[i + 2] + offset[i + 2];
+    }
+    this.renew(lift, quiet ? 1e-9 : SEEN);
+    this.rises = !quiet; // once more after the last one has gone
+  }
+
+  // new normals for the pieces whose skin has changed by so much since theirs were worked out
+  renew(lift, least) {
+    const { pieces, x, home, calm } = this;
+    for (const p of pieces) {
+      let off = 0;
+      for (let k = 0; k < p.closed.length; k++) off = Math.max(off, Math.abs(lift[p.closed[k]] - p.was[k]) * p.fine[k]);
+      if (off < least) continue;
+      p.closed.forEach((o, k) => (p.was[k] = lift[o]));
+      const turned = this.normals(x, p);
+      for (let k = 0; k < p.turning.length; k++) mixed(home, turned, p.flat, calm, 3 * p.turning[k], 3 * k);
+    }
   }
 
   // the skin over all depths of breath is a mixture of a few ways to move
@@ -123,7 +222,19 @@ export class Skin {
 
   clear() {
     this.tissue.clear();
+    this.muscles?.clear();
   }
+}
+
+// the normal of the file, and what has changed since then in that of the faces
+function mixed(home, turned, flat, out, i, f) {
+  const nx = home[i] + turned[i] - flat[f],
+    ny = home[i + 1] + turned[i + 1] - flat[f + 1],
+    nz = home[i + 2] + turned[i + 2] - flat[f + 2],
+    l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+  out[i] = nx * l;
+  out[i + 1] = ny * l;
+  out[i + 2] = nz * l;
 }
 
 // A file made for another character, or for an older version of it, would tear the skin. It has the middles of 256 pieces of the list of points.

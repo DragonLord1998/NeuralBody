@@ -1,5 +1,8 @@
 // How the skin looks at every point: redness, sweat, water and cold, from one number for each zone of the body (neuralbody/blood.py), in the form in
-// which NeuralShaders takes it. And places that something presses, a finger for example: they pale, and the blood comes back within about a second.
+// which NeuralShaders takes it. Water (water.js) makes places wet, redder if it is hot and paler if it is cold. And places that something presses, a
+// finger for example: they pale, and the blood comes back within about a second.
+import { SHOWS as FULL } from './water.js';
+
 const REFILL = 0.36; // seconds, as in blood.py
 const NAMES = ['blood', 'sweat', 'wet', 'cold'];
 const SHOWS = 0.004; // less than that is no change
@@ -17,6 +20,7 @@ export class Colour {
     this.last = {};
     this.skin = new Float32Array(d.zone_many.length); // one of the four values, at the closed points
     this.spots = new Map();
+    this.water = null; // as soon as there was any
     this.touched = new Map(); // closed point: { full, long }: how much blood is there, and for how long it has been pressed
     // sweat glands are not spread evenly: patches about 2 cm wide
     this.patch = new Float32Array(this.skin.length).fill(1);
@@ -67,20 +71,22 @@ export class Colour {
     }
   }
 
+  // water: a Water in which something has changed, or null
   // values: { blood, sweat, wet, cold }, each a list with a number for every zone, or one number for all of them; what is missing stays.
   // -> those of the four that are new, with a number for every point of the file, or null if nothing has changed
-  step(values, dt) {
+  step(values, dt, water = null) {
     const { d, last, touched } = this;
     const zones = d.about.zones.length;
     const out = {};
     const pressed = touched.size > 0;
     if (pressed) this.refill(dt);
+    if (water) this.water = water;
     for (const k of NAMES) {
       const v = values?.[k] ?? last[k] ?? 0;
       const now = typeof v === 'number' ? new Float32Array(zones).fill(v) : Float32Array.from(v);
       if (now.length !== zones) throw new Error(`${zones} zones, not ${now.length} for ${k}`);
       const skin = k === 'blood' && (pressed || this.pressed); // once more after the last one is gone
-      if (!skin && last[k] && now.every((v, z) => Math.abs(v - last[k][z]) < SHOWS)) continue;
+      if (!skin && !(water && k !== 'sweat') && last[k] && now.every((v, z) => Math.abs(v - last[k][z]) < SHOWS)) continue;
       last[k] = now;
       out[k] = this.spread(k, now);
     }
@@ -97,6 +103,14 @@ export class Colour {
       skin[o] = sum / 255;
     }
     if (name === 'sweat') for (let o = 0; o < skin.length; o++) skin[o] = Math.min(skin[o] * patch[o], 1);
+    const { water } = this;
+    if (water && name === 'wet') for (let o = 0; o < skin.length; o++) skin[o] = Math.max(skin[o], Math.min(water.film[o] / FULL, 1));
+    if (water && name === 'blood')
+      for (let o = 0; o < skin.length; o++) {
+        const t = water.warm[o];
+        if (t) skin[o] = Math.max(-1, Math.min(1, skin[o] + (t > 0 ? 0.35 * ramp(t, 2, 8) : -0.3 * ramp(-t, 6, 20))));
+      }
+    if (water && name === 'cold') for (let o = 0; o < skin.length; o++) skin[o] = Math.max(skin[o], ramp(-water.warm[o], 6, 20));
     if (name === 'cold') for (const [o, t] of this.touched) t.cold = skin[o];
     if (name === 'blood')
       for (const [o, { full, long, free }] of this.touched) {

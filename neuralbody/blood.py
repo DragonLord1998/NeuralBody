@@ -242,4 +242,6 @@ class Life(Lungs):
     def tell(self):
         b = self.blood
         values = {k: [round(float(x), 3) for x in v] for k, v in b.values.items()}
-        return dict(air=round(self.litres, 4), beat=round(b.beat, 1), pulse=round(b.pulse, 2), values=values)
+        out = dict(air=round(self.litres, 4), beat=round(b.beat, 1), pulse=round(b.pulse, 2), values=values)
+        helps = {k: round(v, 3) for k, v in self.helpers().items()}  # muscles of neck and belly, when breathing is hard
+        return out | (dict(helps=helps) if helps else {})

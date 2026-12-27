@@ -29,7 +29,7 @@ body.room["air"] = 8                     # degrees C
 - [x] **Breathing.** Twelve pairs of ribs on their own axes (pump handle above, bucket handle below), a diaphragm, a belly, two closed lungs. Work leaves an oxygen debt that is paid back while the breath calms down; neck and belly muscles help when it is hard.
 - [x] **Circulation.** Heartbeat, two temperatures, blood in the skin of each region, pressed skin, cold, sweat that dries and runs down, water from outside.
 - [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles make the tissue above them firmer. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it.
-- [x] **Soft tissue and breath on a web page**, in a worker, for any page that draws a character: see [below](#on-a-web-page).
+- [x] **Soft tissue, muscles, breath and water on a web page**, in a worker, for any page that draws a character: see [below](#on-a-web-page).
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
 
 Each part works alone:
@@ -58,11 +58,26 @@ const flesh = await createFlesh({ character: 'alex.flesh', points, normals, face
 flesh.moment({ time, bones, air, values });   // some thirty times a second: seconds, 12 numbers for each bone, litres in the lungs, colour and sweat
 const skin = flesh.at(time - 0.04);           // for each picture: { offset, normals, values }, or null as long as there is nothing yet
 flesh.softness = 1.5;                     // 1 as this body is, 2 twice as soft, 0.5 half
+flesh.muscles = false;                    // they show unless you say so
 ```
 
-`offset` is added to the points of the file before the bones move them. The work is done in a worker of its own, also when the page has another address than this repo. Between two moments the skin is blended, so ask for a time a little more than one moment back. A device that is too slow for the network goes on with the springs alone (`flesh.springs`). The other options are described at the top of [js/flesh.js](js/flesh.js): bones in another order (`names`), and a limit for bones that jump (`bears`).
+`offset` is added to the points of the file before the bones move them. The work is done in a worker of its own, also when the page has another address than this repo. Between two moments the skin is blended, so ask for a time a little more than one moment back. A device that is too slow leaves the muscles out, and if that is not enough, the network too: then it goes on with the springs alone (`flesh.springs`). The other options are described at the top of [js/flesh.js](js/flesh.js): bones in another order (`names`), and a limit for bones that jump (`bears`).
 
 The file belongs to one character as it is. It holds a sum of the points, and `createFlesh` says so when the two do not fit. After a change to the character it has to be made again. Without a worker, `js/skin.js` does the same step by step, and `js/tissue.js` the soft tissue alone. None of it needs anything installed; the costly loops are WebAssembly, put together in `js/fast.js`.
+
+**Muscles** need no call of their own: `offset` holds flesh, breath and muscles together. `js/muscles.js` does what `muscles.py` does, exactly and at every moment: how hard each joint has to turn, how 66 muscles on each side share that, how thick they get, which tendons stand out. Somebody who stands relaxed looks as they were made, whatever leg they stand on; muscles begin to show beyond that. An engine that knows more can say so in `flesh.moment`: `effort` ({role: 0..1}, for a load that cannot be seen in the movement), `rests` (names of the parts that lie on something; without it that is found out), and `helps` (muscles that help to breathe, as `Life.tell()` gives them).
+
+**Water** is told to `flesh.moment` whenever it changes, in the axes of the bones, in metres, litres a minute and degrees C:
+
+```js
+water = {
+  streams: [{ from: [0, 2.1, 0], to: [0, 0, 0], radius: [0.05, 0.12], flow: 9, warmth: 38 }],    // a shower or a tap
+  still: [{ outline: [[-0.3, -0.7], [0.3, -0.7], [0.3, 0.7], [-0.3, 0.7]], floor: 0.1, height: 0.45, warmth: 38 }],    // a bath
+  rubs: [{ at: [0, 1.2, 0.1], reach: 0.1, dry: 1 }],                                             // a towel, 0 when it is soaked
+};
+```
+
+What a stream hits first gets wet, not what is in its shade. Water runs down over the skin from point to point and drips where nothing lies lower; about 35 g/m² cling and dry within a third of an hour. Hot water makes the skin redder, cold water paler. It all comes back in `values`. With empty lists the water is turned off. This is the form in which [NeuralHome](https://github.com/DragonLord1998/NeuralHome) tells it.
 
 **The breath** is one Python file with NumPy, for Pyodide or a server:
 
@@ -118,7 +133,11 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Skin that turns over in a jump | at most 6 of 42,447 faces on Alex, none on the heavier Sam; 71 and 2 if the skin is not evened out |
 | Standing still | the chest hangs 16 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
 | Python and browser version | the same to 0.01 mm; with the breath, from a prepared file, to 0.1 mm |
-| A web page in Chromium on the laptop below, with `createFlesh` and nothing drawn | 60 pictures a second; 9 ms for each of the thirty moments a second in the worker, 1 ms a picture on the page, ready after 0.3 s |
+| Muscles on a page against Python: standing, squats, jumps, arms up, walking, sitting, lying | the skin within 0.1 mm at the very same moment, the tension within 0.1 % |
+| Skin that turns over above flesh and muscles on a page | at most 15 of 42,605 faces on Alex, 0.02 % of the skin; none on Sam |
+| Water on a page, under a shower | a step every tenth of a second at most: 13 ms of the processor on Alex, spread over four moments, up to 5 ms in one of them; nothing while nobody is wet |
+| After a cut | the worker needs about 0.1 s until the flesh hangs still; the page shows the old skin meanwhile, and no picture is late |
+| A web page in Chromium on the laptop below, with `createFlesh` and nothing drawn, while other work ran beside it | 60 pictures a second, 1 ms each on the page, ready after 0.6 s; the worker is timed [below](#a-whole-moment-on-a-page) |
 
 **Soft tissue against the slow simulation.** Two movements the network did not learn from: jumping jacks, which are in no training clip, and running, quicker than in any of them. The error is the distance to the simulation as part of the movement of the soft skin (both root mean square; the skin moves by 3 to 4 mm on Sam and 18 to 20 mm on Alex). The simulation knows only the left half of a body. For the right side the whole body does the movement as in a mirror. The first number is the left side, the second the right one.
 
@@ -171,6 +190,26 @@ Its loops have become leaner since, with the same skin to 0.0001 mm. Old against
 
 The file for a page has its points 20 mm apart (`--apart` changes that); in Python it is `Body(character, apart=0.020)`. `network=False` leaves the network out. Building a `Body` takes about 5 s.
 
+### A whole moment on a page
+
+Thirty a second: flesh, breath, muscles and colour of the prepared file, in ms on the same laptop with other work beside it. First the middle one, then what 95 of 100 stay below. In Node.js, 150 moments of squats, jumps and lifting the arms:
+
+| | Alex | Sam |
+| --- | --- | --- |
+| One plain run, time of the processor | 10.0, 12.0 | 8.0, 9.5 |
+| Three runs, of each moment the quickest | 9.9, 11.7 | 8.0, 9.0 |
+| One plain run by the clock, while other programs took turns on the same core | 21.4, 35.9 | 16.8, 27.1 |
+
+In Chromium, one plain run of eight seconds of jumps on Alex, by the clock:
+
+| | A moment |
+| --- | --- |
+| With muscles | 14.4, 20.7 |
+| Without muscles | 11.1, 13.8 |
+| With muscles and a shower | 17.6, 42.5; the muscles switched themselves off |
+
+The tests ask for 14 ms in the second row of the first table. By the clock a laptop as busy as this one does not keep to that. What somebody sees then is skin that comes a moment later; pictures do not wait for it. When half of all moments take more than 18 ms for four seconds, the muscles go, and after four more the network. They do not come back by themselves; `flesh.muscles = true` brings the muscles back.
+
 ## Training
 
 The slow simulation (`train/simulate.py`) cuts the flesh between skin and bone into tetrahedra of a rubbery, nearly incompressible material and solves them implicitly, 120 steps a second, with a thin firm skin on top. It makes clips of squats, jumps, runs and random movement on Sam, a heavier Sam and Alex. The springs and the network (`train/train.py`) learn from them.
@@ -197,7 +236,8 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 - Turning the forearm, moving the shoulder blade, fingers and face have no muscles.
 - Values are worked out for all points, also below painted clothes. Clothes do not keep heat or soak up sweat.
 - The breath is drawn on the skin of the trunk only; the spine does not stretch.
-- Only the soft tissue, the breath, colour and sweat have a browser version. Muscles are Python; the demo page plays back what Python worked out.
+- On a page, tensed muscles do not make the flesh above them firmer, as they do in Python. The demo page plays back what Python worked out.
+- Water on a page wets, warms and cools the skin, not the body: nobody shivers in a cold shower. Every point goes with one bone there, so near a bent joint water may be a centimetre off. Hair does not hold any.
 - The dome of the diaphragm goes farther down in a full breath (40 to 72 mm for 1.5 litres) than most measurements on people.
 
 ## The Neural series

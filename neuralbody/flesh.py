@@ -13,6 +13,8 @@ import numpy as np
 from .blood import ZONES
 from .breathing import Chest
 from .circulation import Circulation
+from .muscles import Muscles
+from .shape import SEGMENTS
 from .tissue import Tissue, pack, small
 
 APART = 0.020  # metres between the points of the soft layer: with 0.0105 it looks hardly better and takes a page twice as long
@@ -43,6 +45,33 @@ def zones(c):
     return dict(zone_many=np.bincount(at, minlength=len(w)).astype(np.uint8), zone_of=of.astype(np.uint8), zone_by=np.round(by).astype(np.uint8))
 
 
+def muscles(c):
+    """what js/muscles.js needs: the parts of the body, the ways of the muscles, and how the skin follows each"""
+    m = Muscles(c)
+    d, s = m.dynamics, m.shape
+    order = np.argsort(s.first)
+    byte = lambda v: np.asarray(v).astype(np.uint8)
+    # what lifts the skin by less than a thirtieth of a millimetre when its muscle is 40 % thicker is left out, and the rest gets its room
+    T, area = m.thick[order].tocoo(), s.area[order]
+    on = T.data * (m.volume / m.usual)[T.col] * 0.4 > 0.03e-3
+    room = lambda pick: np.bincount(T.col[pick], (T.data * area[T.row])[pick], m.n)
+    by = T.data * (room(on | True) / np.maximum(room(on), 1e-12))[T.col]
+    row, col, by = (v[on][np.lexsort((T.col[on], T.row[on]))] for v in (T.row, T.col, by))
+    cords = m.cords[order].tocoo()
+    over = np.zeros(len(m.of), int)
+    over[m.over] = 1 + m.sheath
+    a = dict(part_bone=byte(d.bone), part_up=byte([255 if u < 0 else u for u in d.up]), part_made=c.made[d.bone], part_joint=c.file_joints[d.bone])
+    a |= dict(part_mass=d.mass, part_inertia=d.inertia, part_middle=d.middle, part_aside=d.aside, part_round=small(d.round))
+    a |= dict(soles=d.soles, sole_of=byte(d.foot), hold_a=byte(m.a), hold_b=byte(m.b), hold_o=m.o, hold_of=byte(m.of), hold_over=byte(over))
+    a |= dict(way_joint=byte(m.way_joint), way_bone=byte(m.way_bone), way_axis=m.way_axis)
+    a |= {k: getattr(m, k) for k in ("strong", "fibre", "slant", "volume", "usual", "low", "high", "calm", "line", "meat_long", "meat_stand")}
+    a |= dict(thick_many=byte(np.bincount(row, minlength=len(order))), thick_of=byte(col), thick_by=small(by))
+    a |= dict(cord_muscle=byte(m.cord_of), cord_at=cords.row.astype(int), cord_of=byte(cords.col), cord_by=small(cords.data))
+    a |= dict(rides=byte(s.bones[np.arange(len(order)), s.weights.argmax(1)][order]))  # the bone every point goes with most
+    assert len(c.names) < 256
+    return a, dict(muscles=m.names, parts=SEGMENTS)
+
+
 def total(points):
     """the middles of 256 pieces of the list of points: the same for the same character, however its numbers were rounded"""
     ends = np.arange(PIECES + 1) * len(points) // PIECES
@@ -52,8 +81,9 @@ def total(points):
 def prepare(character, apart=APART):
     """-> the bytes of the file"""
     c = character
-    arrays = Tissue(c, apart=apart).arrays() | breath(c) | zones(c) | dict(sum=total(c.file_points))
-    return gzip.compress(pack(arrays, bones=c.names, zones=ZONES), 9, mtime=0)
+    pull, names = muscles(c)
+    arrays = Tissue(c, apart=apart).arrays() | breath(c) | zones(c) | pull | dict(sum=total(c.file_points))
+    return gzip.compress(pack(arrays, bones=c.names, zones=ZONES, **names), 9, mtime=0)
 
 
 def save(character, path, apart=APART):

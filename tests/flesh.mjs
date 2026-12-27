@@ -6,6 +6,7 @@ import { resolveObjectURL } from 'node:buffer';
 import { createFlesh } from '../js/flesh.js';
 import { Skin } from '../js/skin.js';
 import { load } from '../js/tissue.js';
+import { Water } from '../js/water.js';
 
 const folder = process.argv[2];
 const cut = (name) => ((b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length))(readFileSync(`${folder}/${name}`));
@@ -35,6 +36,7 @@ for (const who of ['alex', 'sam']) {
   // somebody stands, is shaken up and down like someone who hops, and stands again
   const shaken = (softness, network) => {
     const skin = new Skin(file, mesh);
+    skin.flexes = skin.much = 0; // the flesh alone; tests/muscles.mjs has the muscles
     skin.tissue.soften(softness);
     skin.tissue.tense(1, network);
     const go = (moments, y, rest = null) => {
@@ -167,12 +169,68 @@ for (const who of ['alex', 'sam']) {
   check('two of them cost at most 4 ms, ten times a second', cost < 4, `${cost.toFixed(1)} ms`);
 }
 
+// water on the skin: what a shower hits, how it runs down, a bath, a towel
+{
+  const { mesh, file, stand } = people.alex;
+  const { colour, d } = new Skin(file, mesh);
+  const water = new Water(d, mesh.points, mesh.faces);
+  const { x, film } = water;
+  water.place(stand);
+  const top = x.reduce((m, v, k) => (k % 3 === 1 ? Math.max(m, v) : m), 0);
+  const points = Array.from(film.keys());
+  const part = (pick) =>
+    ((all) => all.filter((o) => film[o] > 20).length / all.length)(points.filter((o) => pick(x[3 * o], x[3 * o + 1], x[3 * o + 2])));
+  // from the front onto the chest, as warm as the skin
+  const shower = { from: [0, 1.32, 0.6], to: [0, 1.22, -0.6], radius: [0.04, 0.1], flow: 8 };
+  const go = (flows, seconds) => {
+    let seen = 0;
+    for (let k = 0; k < 10 * seconds; k++) seen += water.step(flows, stand, 0.1);
+    return seen;
+  };
+  go({ streams: [shower] }, 0.2);
+  const [chest, behind, below] = [[0.04, 1.24, 1.31, 1], [0.04, 1.24, 1.31, -1], [0.08, 1.0, 1.1, 1]].map(([w, a, b, s]) => (px, y, z) => Math.abs(px) < w && y > a && y < b && z * s > 0.02); // prettier-ignore
+  const first = [part(chest), part(behind), part(below)];
+  check(
+    'a shower wets the chest it hits, not the back behind it',
+    first[0] > 0.8 && first[1] === 0 && first[2] < 0.1,
+    first.map((v) => v.toFixed(2)).join(', '),
+  );
+  const shorter = top - Math.min(...points.filter((o) => film[o] > 20).map((o) => x[3 * o + 1]));
+  go({ streams: [shower] }, 6);
+  const longer = top - Math.min(...points.filter((o) => film[o] > 20).map((o) => x[3 * o + 1]));
+  check('from there it runs down to the feet', longer > shorter + 0.8, `${longer.toFixed(1)} m below the top of the head`);
+  check('dry places stay dry', part((px, y) => y > 1.45) === 0);
+  go({ streams: [] }, 3);
+  const over = Math.max(...film);
+  check('turned off, what does not cling runs off', over < 40 && part(chest) > 0.8, `${over.toFixed(0)} g/m2 at most`);
+  go({ streams: [], rubs: [{ at: [0, 1.27, 0.1], reach: 0.2, dry: 1 }] }, 1);
+  check('a towel takes it away', part(chest) === 0);
+  let minutes = 0;
+  while (water.wet && minutes < 60) (go({}, 60), minutes++);
+  check('the rest dries by itself', minutes > 10 && minutes < 40, `${minutes} minutes`);
+  // hot and cold water, by the colours
+  const red = (warmth) => {
+    go({ still: [{ outline: [[-1, -1], [1, -1], [1, 1], [-1, 1]], floor: 0, height: 0.5, warmth }] }, 20); // prettier-ignore
+    const v = colour.step({ blood: 0, sweat: 0, wet: 0, cold: 0 }, 0.1, water);
+    const [foot, face] = [1, 0].map((under) => d.one.findIndex((o) => (under ? x[3 * o + 1] < 0.3 : x[3 * o + 1] > 1.5)));
+    return [v.wet[foot], v.blood[foot], v.cold[foot], v.wet[face], v.blood[face]].map((q) => Number(q.toFixed(2)));
+  };
+  const [hot, cold] = [red(42), red(12)];
+  check('legs in a hot bath are wet and flush', hot[0] > 0.9 && hot[1] > 0.15 && hot[2] === 0 && hot[3] === 0 && hot[4] === 0, hot.join(', '));
+  check('in cold water they pale and shiver', cold[0] > 0.9 && cold[1] < -0.1 && cold[2] > 0.5, cold.join(', '));
+  const began = process.threadCpuUsage().user;
+  for (let k = 0; k < 20; k++) water.step({ streams: [shower], still: [] }, stand, 0.1);
+  const cost = (process.threadCpuUsage().user - began) / 20000;
+  check('water costs at most 5 ms, ten times a second', cost < 5, `${cost.toFixed(1)} ms`);
+}
+
 // real movements: the numbers go back to Python, which has worked out the same; and what a moment costs
 const { alex, sam } = people;
 const moves = new Float32Array(cut('moves.bin'));
 const size = alex.stand.length;
 const skin = new Skin(alex.file, alex.mesh);
 skin.tissue.soften(1.6);
+skin.flexes = skin.much = 0; // Python has the soft tissue alone here; tests/muscles.mjs has the muscles
 const busy = () => (process.threadCpuUsage ?? process.cpuUsage).call(process).user / 1000;
 // the same three times over, and the quickest counts: other programs that run beside it make it slower, never quicker
 const usual = [0, 1, 2].map(() => {
@@ -191,6 +249,7 @@ const usual = [0, 1, 2].map(() => {
 check('a moment costs at most 14 ms', Math.min(...usual) < 14, `${usual.map((v) => v.toFixed(1)).join(', ')} ms in three runs`);
 
 // flesh.js with its worker; Node has workers of another kind, so they get what a browser gives
+let slow = false; // workers made from now on believe that every moment takes 40 ms. The others count the time of the processor, not of the clock
 globalThis.Worker = class {
   constructor(url) {
     this.ready = (async () => {
@@ -198,6 +257,7 @@ globalThis.Worker = class {
       const text = `import { parentPort } from 'node:worker_threads';
         globalThis.postMessage = (m, t) => parentPort.postMessage(m, t);
         parentPort.on('message', (data) => globalThis.onmessage({ data }));
+        ${slow ? 'let clock = 0; performance.now = () => (clock += 40);' : 'performance.now = () => process.threadCpuUsage().user / 1000;'}
         await import('data:text/javascript,' + encodeURIComponent(${JSON.stringify(line)}));`;
       this.thread = new Thread(new URL(`data:text/javascript,${encodeURIComponent(text)}`));
       this.thread.on('message', (data) => this.onmessage({ data }));
@@ -262,6 +322,28 @@ soft.tissue.soften(2);
 for (let k = 0; k < 5; k++) want = soft.step(alex.stand, 1 / 30, 0);
 const hangs = most(flesh.at(4 / 30).offset, want.offset, soft.moving);
 check('and then hangs as soft as it was made', hangs < 0.0005, mm(hangs));
+
+// A cut while time goes on: they stand three metres further on in the next moment. Letting the flesh hang still takes the worker many moments; until
+// it is done the page has the old skin, and none of the work. Then they hang as before, and no muscle takes the cut for a leap
+const old = flesh.at(4 / 30).offset.slice();
+const further = alex.stand.map((v, k) => (k % 12 === 3 ? v + 3 : v));
+const mine = () => process.threadCpuUsage().user / 1000;
+let [longest, pictures, gone] = [0, 0, 0];
+for (let k = 5; k < 9; k++) {
+  for (let i = 0; i < 4; i++) {
+    const began = mine();
+    if (i === 0) flesh.moment({ time: k / 30, bones: other(further) });
+    const now = flesh.at((k - 1) / 30);
+    longest = Math.max(longest, mine() - began);
+    pictures++;
+    gone = Math.max(gone, now ? most(now.offset, old, soft.moving) : 1);
+    await wait(8);
+  }
+}
+await until(() => flesh.idle);
+gone = Math.max(gone, most(flesh.at(8 / 30).offset, old, soft.moving));
+check('after a cut the skin is there in every picture, and nothing leaps', gone < 0.001, `${mm(gone)} at most in ${pictures} pictures`);
+check('the page itself does none of the work', longest < 15, `${longest.toFixed(1)} ms at most`);
 check('a wrong number of bones is said', /numbers/.test(await refused(async () => flesh.moment({ time: 1, bones: alex.stand }))));
 check('more air than lungs hold is refused', /litres/.test(await refused(async () => flesh.moment({ time: 2, bones: other(alex.stand), air: 500 }))));
 const told = [];
@@ -283,5 +365,16 @@ check('cubic metres are noticed, once', (await breathe(0.0005, 0.0005)) === 1 &&
 check('litres are right, also when somebody breathes less later', (await breathe(0.5, 0.0005)) === 0);
 console.warn = warn;
 flesh.end();
+
+slow = true;
+const lame = await createFlesh({ character: bytes('alex'), ...alex.mesh });
+const kept = [];
+for (let k = 0; k < 245; k++) {
+  if (k % 122 === 0) kept.push([lame.muscles, !lame.springs].map((v) => (v ? 'yes' : 'no')).join(' '));
+  lame.moment({ time: k / 30, bones: alex.stand });
+  await until(() => lame.idle);
+}
+check('on a slow device first the muscles go, then the network', kept.join(', ') === 'yes yes, no yes, no no', kept.join(', '));
+lame.end();
 console.log(wrong ? `${wrong} wrong` : 'all right');
 process.exit(wrong ? 1 : 0);

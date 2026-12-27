@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from people import alex, frames, run, sam
 
 from neuralbody import flesh, movements
+from neuralbody.breath import Breath
+from neuralbody.muscles import Muscles
 from neuralbody.tissue import Tissue
 
 HERE = Path(__file__).resolve().parents[1]
@@ -80,6 +82,68 @@ def test_page():
     worst = np.linalg.norm(got - want, axis=2).max()
     print(f"    flesh 1.6 times softer, in a jump: at most {worst:.2f} mm between the page and Python")
     assert worst < 0.3  # the page has the breath as a mixture of three ways to move, and numbers of half the size
+
+
+def arms_up(c, seconds=2.0):
+    """both arms to the side and up over the shoulders, and down again"""
+
+    def pose(t):
+        p, s = movements.Pose(), 0.5 - 0.5 * np.cos(2 * np.pi * t / seconds)
+        for q in "lr":
+            p.arm[q] = [0.12 + 1.9 * s, 0.0, 0.15]
+        return p
+
+    return movements.build(c, pose, seconds, "arms up")
+
+
+def test_muscles_on_a_page():
+    """js/muscles.js does the same as muscles.py, at the same moment; and what js/skin.js makes of it (needs node)"""
+    node = shutil.which("node")
+    if not node:
+        return print("no node here, not tested")
+    ways = dict(stand=movements.stand, squats=movements.squats, jumps=movements.jumps, arms=arms_up, walk=movements.walk, sit=movements.sit)
+    ways |= dict(lie=movements.lie)
+    want, slow = {}, {}
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        for who, c in (("alex", alex()), ("sam", sam())):
+            mesh(c, d, who)
+            shutil.copy(HERE / "flesh" / f"{who}.flesh", d)
+            m = Muscles(c)
+            order = np.argsort(m.shape.first)
+            a = flesh.muscles(c)[0]
+            at = np.repeat(np.arange(len(order)), a["thick_many"])
+            room = np.bincount(a["thick_of"], a["thick_by"][0] * a["thick_by"][1] * m.shape.area[order][at], m.n)
+            whole = np.asarray(m.shape.area @ m.thick).ravel()
+            assert np.allclose(room, whole, rtol=2e-3), "a muscle takes as much room under the skin on a page as it does in Python"
+            for name, make in ways.items():
+                m.clear()
+                M, up, firm = [], [], []
+                for turns, places in frames(c, make(c, 2.0), 30):
+                    M.append(c.matrices(turns, places))
+                    up.append((1e6 * m.step(turns, places, 1 / 30)[order]).astype(np.int16)), firm.append(m.active.astype(np.float32))
+                np.array(M, np.float32).tofile(d / f"{who}_{name}.bin")
+                want[who, name] = np.array(up), np.array(firm)
+        breath, helps = Breath(60), {}
+        for _ in range(20 * 60):  # until both halves of a hard breath have been there
+            breath.step(1.0, 0.05)
+            helps |= breath.helpers()
+        (d / "moves.json").write_text(json.dumps(dict(who={who: list(ways) for who in ("alex", "sam")}, helps=helps)))
+        done = subprocess.run([node, HERE / "tests" / "muscles.mjs", d], capture_output=True, text=True)
+        print(done.stdout.rstrip(), done.stderr[-2000:])
+        for (who, name), (up, firm) in want.items():
+            got = np.fromfile(d / f"{who}_{name}.up", np.int16).reshape(up.shape) / 1000
+            off = {k: np.abs(np.roll(got, -k, 0)[3:-3] - up[3:-3] / 1000).max() for k in (-2, -1, 0, 1, 2)}
+            tense = np.abs(np.fromfile(d / f"{who}_{name}.firm", np.float32).reshape(firm.shape) - firm).max()
+            slow[who, name] = min(off, key=off.get)
+            most = np.abs(up).max() / 1000
+            print(
+                f"    {who} {name}: skin up to {most:.1f} mm, page and Python differ by {off[0]:.2f} mm and {100 * tense:.1f} % of firmness", end=""
+            )
+            print("" if most < 1 else f"; best with a lag of {slow[who, name]} moments")
+            assert off[0] < 0.3 and tense < 0.02 and (most < 1 or slow[who, name] == 0)
+            assert name != "stand" or most == 0, "somebody who stands relaxed looks as they were made"
+        assert done.returncode == 0
 
 
 def test_command():

@@ -4,7 +4,7 @@
 //   const flesh = await createFlesh({ character: 'alex.flesh', points, normals, faces });
 //   flesh.moment({ time, bones, air });       // some thirty times a second, whenever the bones are known
 //   const skin = flesh.at(time);              // for each picture: { offset, normals, values }, or null as long as there is nothing yet
-//   flesh.softness = 1.5;
+//   flesh.softness = 1.5; flesh.muscles = false;
 //
 // character   the file of `python -m neuralbody prepare`: an address, or its bytes
 // points, normals, faces   the mesh as it is drawn, in metres, in the order of the .glb the file was made from
@@ -16,6 +16,13 @@
 // air         litres in the lungs on top of a quiet breath out, 0 to about 3; not the cubic metres of `air` in breath.py
 // values      in a moment: { blood, sweat, wet, cold }, a number for each zone as `values` of neuralbody/blood.py has them, or one number for all.
 //             In a skin: those of the four that have changed since the last picture, with a number for every point, as NeuralShaders takes it; or null
+// water       what is there now, whenever it changes: { streams: [{ from: [x, y, z], to: [x, y, z], radius: [begin, end], flow, warmth }], still:
+//             [{ outline: [[x, z], ...], floor, height, warmth }], rubs: [{ at: [x, y, z], reach, dry }] }. In the axes of the bones, metres, litres a
+//             minute, degrees C. A shower or a tap, a bath, a towel; see water.js. Empty lists when it is turned off: the skin stays wet and dries
+// effort      { role: 0..1 }, how hard an engine says the joints work; muscles then tighten also where the movement does not show it
+// rests       names of the parts of the body that lie on something, as in dynamics.py; left out, it is found out
+// helps       { muscle: 0..1 }, muscles that help to breathe, as `helpers()` of breath.py gives them
+// muscles     false: none show. flesh.muscles = false switches them off later; a device that is too slow does so by itself
 // offset      metres, three for each point, to be added to the points of the file before the bones move them
 // press       flesh.press({ at, size, kpa }): something presses there from now on, until it is called with kpa: 0. The skin pales. at: number of a point
 //
@@ -29,12 +36,12 @@ const BREATHS = 3; // so many are looked at
 const MOMENTS = 4; // that may wait for the worker; when it is too slow, the oldest one is left out
 
 /** -> Flesh, as soon as it is ready. Throws if there is no such file, or if it is for another character */
-export async function createFlesh({ character, points, normals, faces, names = null, softness = 1, bears = 0, springs = false }) {
+export async function createFlesh({ character, points, normals, faces, names = null, softness = 1, bears = 0, springs = false, muscles = true }) {
   const from = typeof character === 'string' || character instanceof URL ? new URL(character, globalThis.document?.baseURI).href : character;
   const mesh = { points: Float32Array.from(points), normals: Float32Array.from(normals), faces: Uint32Array.from(faces) };
-  const flesh = new Flesh(mesh.normals, softness, springs);
+  const flesh = new Flesh(mesh.normals, softness, springs, muscles);
   try {
-    await flesh.begin({ t: 'start', from, mesh, names, softness, bears, springs });
+    await flesh.begin({ t: 'start', from, mesh, names, softness, bears, springs, muscles });
   } catch (e) {
     flesh.end();
     throw e;
@@ -65,11 +72,13 @@ class Flesh {
   #home;
   #many;
   #softness;
+  #muscles;
 
-  constructor(normals, softness, springs) {
+  constructor(normals, softness, springs, muscles) {
     this.#home = normals;
     this.#softness = softness;
     this.names = null; // of the bones, as the file has them
+    this.#muscles = muscles;
     this.springs = springs; // true: without the network, asked for or because the device is too slow for it
     this.ms = 0; // what the last moment took in the worker
   }
@@ -91,6 +100,7 @@ class Flesh {
     this.#busy = false;
     this.ms = m.ms;
     this.springs = m.springs;
+    this.#muscles = m.muscles;
     if (m.values) this.#values = { ...this.#values, ...m.values };
     if (m.run === this.#run) this.#skins.push(m);
     else this.#spare.push(m);
@@ -121,11 +131,21 @@ class Flesh {
     this.#worker.postMessage({ t: 'soften', softness, springs: this.springs });
   }
 
+  /** false: muscles do not show. It turns false by itself on a device that is too slow, and is false if the file has none */
+  get muscles() {
+    return this.#muscles;
+  }
+
+  set muscles(muscles) {
+    this.#muscles = muscles;
+    this.#worker.postMessage({ t: 'flex', muscles });
+  }
+
   press({ at, size, kpa }) {
     this.#worker.postMessage({ t: 'press', at, size, kpa });
   }
 
-  moment({ time, bones, air = 0, values = null }) {
+  moment({ time, bones, air = 0, values = null, water = null, effort = null, rests = null, helps = null }) {
     if (bones.length !== this.#many) throw new Error(`${this.#many} numbers, 12 for each bone, not ${bones.length}`);
     if (!(Math.abs(air) <= FULL)) throw new Error(`no lungs hold ${air} litres: air is what is in them on top of a quiet breath out, in litres`);
     if (time < this.#last) {
@@ -137,7 +157,7 @@ class Flesh {
     }
     this.#last = time;
     this.#litres(air);
-    this.#waiting.push({ run: this.#run, time, bones: Float32Array.from(bones), air, values });
+    this.#waiting.push({ run: this.#run, time, bones: Float32Array.from(bones), air, values, water, effort, rests, helps });
     if (this.#waiting.length > MOMENTS) this.#waiting.shift();
     this.#next();
   }
