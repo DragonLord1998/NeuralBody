@@ -1,0 +1,396 @@
+"""Muscles that pull as hard as the joints need, keep their volume and lift the skin.
+
+One moment goes like this: how every joint has to turn (dynamics.py) -> which muscles do it with the least effort -> how firm each becomes
+(quickly up, slowly down) -> how short and so how thick it is -> how far the skin above it rises. Works for any character: the ways of the
+muscles are described relative to its bones (muscle_table.py)."""
+
+import numpy as np
+from scipy.sparse import csr_matrix
+
+from .dynamics import JOINTS, Dynamics
+from .muscle_table import CORDS, TABLE, read
+from .shape import ABOVE, NEXT, SEGMENTS, measure, ramp
+
+LEAN = 60.0  # kg without fat: the people the table was measured on; pull goes with what a body weighs without fat
+RISE, FALL = 0.015, 0.050  # seconds to become firm and to let go
+GIVE = 0.049  # how much longer a tendon is at full pull
+TONE = 0.015  # no muscle is ever quite slack
+AGAINST = 0.09  # muscles on the other side hold against it with so much of the effort
+RINGS = 5  # places along a muscle where its thickness reaches the skin
+# joint, the bone whose axes count, axis in the common pose for the left side: which ways of turning muscles are responsible for.
+# The other ways of knee, elbow, wrist and ankle are held by their ligaments; turning the palm is left out, a skeleton has one bone there, not two
+WAYS = [(j, ABOVE[j], a) for j in ("spine", "chest", "neck") for a in np.eye(3)]
+for _s, _m in (("l", 1), ("r", -1)):
+    WAYS += [(f"{j}_{_s}", ABOVE[f"{j}_{_s}"], a) for j in ("upper_arm", "thigh") for a in np.eye(3)]
+    WAYS += [(f"forearm_{_s}", f"upper_arm_{_s}", np.array([0, -_m, 0]))]
+    WAYS += [(f"hand_{_s}", f"forearm_{_s}", np.array([0, 0, -_m])), (f"hand_{_s}", f"forearm_{_s}", np.array([0, -_m, 0]))]
+    WAYS += [
+        (f"shin_{_s}", f"thigh_{_s}", np.array([1.0, 0, 0])),
+        (f"foot_{_s}", f"shin_{_s}", np.array([1.0, 0, 0])),
+        (f"foot_{_s}", f"shin_{_s}", np.array([0, 0, 1.0])),
+    ]
+
+
+def share(A, need, low, power=2, soft=4e-4, guess=None, rounds=30):
+    """The least effort that turns the joints as needed: the smallest sum of a**power / power with low <= a <= 1 and A a = need.
+
+    What is left over (soft) is taken by ligaments. power 2: squares, 3: cubes, which spread the work over more muscles. Newton's method on
+    the pulls of the joints instead of the muscles, because there are fewer joints; it always gets there, as the sum is convex.
+    -> activation, guess for the next time"""
+    x = np.zeros(len(need)) if guess is None else guess
+    eye = soft * np.eye(len(need))
+
+    def look(x):
+        s = A.T @ x
+        a = np.maximum(s, 0) if power == 2 else np.sqrt(np.maximum(s, 0))
+        a = np.minimum(np.maximum(a, low), 1)
+        return a, A @ a + soft * x - need, s @ a - (a**power).sum() / power + 0.5 * soft * (x @ x) - need @ x
+
+    a, left, high = look(x)
+    for _ in range(rounds):
+        if left @ left < 1e-9:
+            break
+        slope = np.where((a > low) & (a < 1), 1.0 if power == 2 else 0.5 / np.maximum(a, 0.03), 1e-4)
+        step = np.linalg.solve((A * slope) @ A.T + eye, left)
+        part, down = 1.0, left @ step
+        for _ in range(12):
+            t = look(x - part * step)
+            if t[2] <= high - 1e-4 * part * down + 1e-12:
+                break
+            part *= 0.4
+        x = x - part * step
+        a, left, high = t
+    return a, x
+
+
+class Muscles:
+    """
+    names           of all muscles, left ones first; `biceps_l`
+    active          0 to 1, how firm each is
+    pull, length    newtons, metres of its meat
+    lift            metres every point of the skin rises (points of Shape), along its own normal
+    torque, made    what the joints needed and what the muscles gave (WAYS, Nm)
+    """
+
+    def __init__(self, character, power=2):
+        c, self.power = character, power
+        s = self.shape = measure(c)
+        self.character = c
+        self.dynamics = Dynamics(c)
+        self.part = {k: i for i, k in enumerate(SEGMENTS)}
+        self.bone = np.array([c.roles[k] for k in SEGMENTS])
+        self.find_ears()
+        A, B, O, M, pull, fibre, angle, meat, self.names = [], [], [], [], [], [], [], [], []
+        lean = s.weight * (1 - s.fat_share) / LEAN
+        for q, m in (("l", 1), ("r", -1)):
+            for name, f, l, w, at, way in TABLE:
+                for hold in read(way):
+                    a, b, o = self.hold(hold, q, m)
+                    A.append(a), B.append(b), O.append(o), M.append(len(self.names))
+                self.names.append(f"{name}_{q}")
+                pull.append(f * lean), fibre.append(l * s.scale), angle.append(w), meat.append(at)
+        self.a, self.b, self.o, self.of = np.array(A), np.array(B), np.array(O), np.array(M)
+        self.strong, self.fibre, self.slant, self.meat = map(np.array, (pull, fibre, angle, meat))
+        n = self.n = len(self.names)
+        self.stretch = np.linalg.norm(self.o, axis=1)
+        self.start = np.flatnonzero(np.r_[True, np.diff(self.of) > 0])
+        self.end = np.r_[self.start[1:], len(self.of)]
+        self.go = np.flatnonzero(np.r_[np.diff(self.of) == 0, False])  # pieces of the way: from this hold to the next
+        self.over = np.flatnonzero((self.a != self.b) & (np.r_[False, np.diff(self.of) == 0] & np.r_[np.diff(self.of) == 0, False]))
+        # which holds move with which joint, and how much
+        under = self.dynamics.under[1:]
+        t = under[:, self.a].astype(
+            float
+        )  # joints x holds. A rope on a wheel pushes through the middle of the wheel: only its far end turns the joint
+        least = np.minimum.reduceat(t, self.start, axis=1)[:, self.of]
+        self.moves = t - least  # what the whole muscle has in common does not turn the joint
+        self.way_joint = np.array([JOINTS.index(j) for j, _, _ in WAYS])
+        self.way_bone = np.array([self.part[b] for _, b, _ in WAYS])
+        self.way_axis = np.array([a for _, _, a in WAYS], float)
+        # standing: the arms hang, there the fibres have their best length; the skin is measured in the pose of the file
+        stand = {f"{r}_{q}": self.hang(q) for q in "lr" for r in ("upper_arm", "forearm", "hand")}
+        import nce
+
+        R = nce.motion.spread(c, stand)
+        P, _, self.line = self.ways(R, c.places(R))
+        self.volume = self.strong / 60e4 * self.fibre  # cross-section x length of the fibres; 60 N/cm2
+        self.meat_long = self.line * (self.meat[:, 1] - self.meat[:, 0])
+        self.meat_stand = np.maximum(self.meat_long, 0.55 * self.fibre)
+        made = np.swapaxes(c.made, 1, 2)
+        P, _, line = self.ways(made, c.file_joints)
+        self.active = np.full(n, TONE)
+        self.low = np.full(n, TONE)
+        self.guess = None
+        self.length = self.short(line, np.zeros(n))
+        self.usual = self.length.copy()
+        self.spread_out(P)
+        self.pull, self.lift = np.zeros(n), np.zeros(len(s.points))
+        self.levers = None
+
+    @staticmethod
+    def hang(q):
+        m = 1 if q == "l" else -1
+        a = -m * (np.pi / 2 - 0.12)
+        return np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+
+    def find_ears(self):
+        s = self.shape
+        on = s.points[s.segment == self.part["head"]]
+        self.ear = {}
+        for q, m in (("l", 1), ("r", -1)):
+            x = on[:, 0] * m
+            self.ear[q] = on[x > x.max() - 0.012 * s.scale].mean(0) - [m * 0.012 * s.scale, 0, 0]
+
+    def hold(self, hold, q, m):
+        """a line of the table -> two parts (the same twice if it is fixed to one) and the place as seen from their joint"""
+        a, b, v = hold
+        s = self.shape
+        J, k = s.joint, s.scale
+        side = lambda r: r if r in self.part else f"{r}_{q}"
+        out = lambda r: np.array([0, k, 0]) if r in ("upper_arm", "forearm", "hand") else np.array([m * k, 0, 0])
+        way = lambda r: (
+            np.array([m * k, 0, 0]) if r in ("upper_arm", "forearm", "hand") else np.array([0, k if r in ("neck", "chest", "head") else -k, 0])
+        )
+        ahead = np.array([0, 0, k])
+        if b:
+            return self.part[side(a)], self.part[side(b)], way(b) * v[0] + out(b) * v[1] + ahead * v[2]
+        i = self.part[side(a)]
+        if a in ("hips", "spine", "chest"):
+            p = s.inside(*v)
+            p[0] *= m
+        elif a == "head":
+            p = self.ear[q] + v * [m * k, k, k]
+        elif a == "neck":
+            p = J["neck"] + v[0] * (J["head"] - J["neck"]) + out(a) * v[1] + ahead * v[2]
+        elif a == "hand":
+            p = J[side(a)] + way(a) * 0.09 * v[0] + out(a) * v[1] + ahead * v[2]
+        elif a == "foot":
+            j = J[side(a)]
+            toe = J.get(f"toes_{q}", j + [0, 0, 0.13 * k])
+            p = j + out(a) * v[1] + ([0, -0.4 * j[1], v[2] * k] if v[0] == 0 else [0, -(j[1] - 0.02 * k) * v[0] + v[2] * k, (toe[2] - j[2]) * v[0]])
+        else:
+            j = J[side(a)]
+            p = j + v[0] * (J[side(NEXT[a])] - j) + out(a) * v[1] + ahead * v[2]
+        return i, i, p - J[SEGMENTS[i]]
+
+    # ---- where the muscles are ----
+    def ways(self, turns, places):
+        """all holds in the room, the pull of a whole newton on each, and how long every way is"""
+        R, at = turns[self.bone], places[self.bone]
+        o = 0.5 * (np.einsum("nab,nb->na", R[self.a], self.o) + np.einsum("nab,nb->na", R[self.b], self.o))
+        self.bent = np.minimum(np.linalg.norm(o[self.over], axis=1) / self.stretch[self.over], 1)
+        P = at[self.b] + o
+        i = self.over
+        r = self.stretch[i]
+        half = np.maximum(self.bent, 0.42)  # cosine of half the angle of the joint
+        # Round the outside of a bend a muscle lies like a rope on a wheel: its two straight pieces meet further out. On the inside it goes the short way, as far as its sheath lets it
+        way = o[i] / np.maximum(np.linalg.norm(o[i], axis=1), 1e-9)[:, None]
+        a, d = P[i - 1] - at[self.b[i]], P[i + 1] - P[i - 1]
+        a1, d1 = a - way * (a * way).sum(1, keepdims=True), d - way * (d * way).sum(1, keepdims=True)
+        t = np.clip(-(a1 * d1).sum(1) / np.maximum((d1 * d1).sum(1), 1e-9), 0, 1)
+        short = ((a + t[:, None] * d) * way).sum(1)
+        inside = short > r
+        P[i] = at[self.b[i]] + way * np.where(inside, np.minimum(short, 1.3 * r), r / half)[:, None]
+        less = np.where(
+            inside, 0, 2 * r * (np.sqrt(1 - half**2) / half - np.arccos(half))
+        )  # the rope lies on the wheel, it does not go to the corner
+        d = P[self.go + 1] - P[self.go]
+        long = np.linalg.norm(d, axis=1)
+        d /= np.maximum(long, 1e-9)[:, None]
+        f = np.zeros_like(P)
+        f[self.go] += d
+        f[self.go + 1] -= d
+        return P, f, np.bincount(self.of[self.go], long, self.n) - np.bincount(self.of[i], less, self.n)
+
+    def lever(self, turns, places, P, f):
+        """metres: how much every way of turning gets from a newton in every muscle (WAYS x muscles)"""
+        at = self.dynamics.centres(turns[self.bone], places[self.bone])[1:]
+        T = np.cross(P, f)
+        # torque about joint j = sum of moves[j, i] (P_i x f_i) - joint x sum of moves[j, i] f_i
+        w = self.way_axis
+        w = np.einsum("nab,nb->na", turns[self.bone][self.way_bone], w)
+        j = self.way_joint
+        each = w @ T.T - np.cross(w, at[j]) @ f.T  # w . (P x f) - w . (joint x f)
+        return np.add.reduceat(each * self.moves[j], self.start, axis=1), w
+
+    def short(self, line, tight):
+        """how long the meat is: its tendons keep their length, but give a little when pulled"""
+        cord = np.maximum(self.line - self.meat_long, 0)
+        long = self.meat_stand + (line - self.line) - GIVE * cord * np.sqrt(tight)
+        long = long / self.meat_stand - 1
+        return self.meat_stand * (1 + 0.5 * np.tanh(long / 0.5))  # softly: never shorter than half, never longer than one and a half
+
+    # ---- once a picture ----
+    def step(self, turns, places, dt, effort=None, torque=None, extra=None):
+        """effort: {role: 0..1} from an engine that knows more (pushes, loads): the muscles round these joints get at least so firm.
+        torque: of every joint, if somebody else worked it out. extra: {muscle without side: activation}, as for heavy breathing"""
+        if torque is None:
+            torque = self.dynamics.step(turns, places, dt)
+        P, f, line = self.ways(turns, places)
+        L, w = self.lever(turns, places, P, f)
+        need = np.einsum("na,na->n", w, torque[self.way_joint])
+        long = 1 + (line - self.line) / np.maximum(self.meat_stand, self.fibre)
+        good = np.exp(-(((long - 1) / 0.55) ** 2)) * np.cos(self.slant)  # a muscle far from its best length is weaker
+        A = L * (self.strong * good)
+        size = np.maximum(np.abs(A).sum(1) * 0.3, 1.0)
+        low = self.low
+        if extra or effort:
+            low = low.copy()
+        if extra:
+            for k, v in extra.items():
+                for q in "lr":
+                    i = self.names.index(f"{k}_{q}")
+                    low[i] = max(low[i], v)
+        if effort:
+            low = np.maximum(low, self.asked(effort, A, size))
+        low = np.minimum(low, 0.9)
+        a, self.guess = share(A / size[:, None], need / size, low, self.power, guess=self.guess)
+        # those across from the working ones hold a little against them
+        load = np.clip(need / size, -1, 1)
+        across = np.maximum(-(A / size[:, None]).T @ load, 0)
+        self.low = np.clip(TONE + AGAINST * across / max(across.max(), 1e-9) * min(1.0, float(np.abs(load).max()) * 2), TONE, 0.2)
+        k = np.where(a > self.active, 1 - np.exp(-dt / RISE), 1 - np.exp(-dt / FALL))
+        self.active = self.active + k * (a - self.active)
+        self.asked_for, self.torque, self.made, self.levers, self.holds = a, need, A @ a, L, P
+        self.pull = self.active * self.strong * good
+        self.length = self.short(line, np.clip(self.pull / self.strong, 0, 1))
+        self.lift = self.skin()
+        return self.lift
+
+    def asked(self, effort, A, size):
+        """an engine says how hard a joint works; if that is more than the movement explains, everything around the joint tightens"""
+        out = np.zeros(self.n)
+        for j, v in effort.items():
+            if v > 0.02 and (j in JOINTS):
+                rows = self.way_joint == JOINTS.index(j)
+                part = np.abs(A[rows] / size[rows, None]).max(0)
+                out = np.maximum(out, 0.45 * min(float(v), 1.0) * ramp(part, 0.02, 0.15))
+        return out
+
+    # ---- thickness and skin ----
+    def area(self):
+        """square metres in the middle of the meat now, and in the pose of the file"""
+        return self.volume / self.length, self.volume / self.usual
+
+    def skin(self):
+        now, then = self.area()
+        up = self.map @ np.repeat(now - then, RINGS)
+        up = np.where(up > 0, 0.015 * np.tanh(up / 0.015), 0.008 * np.tanh(up / 0.015))  # where a muscle gets thin its neighbours move in
+        f = self.pull[self.cord_of] / self.strong[self.cord_of]
+        return up + self.cords @ (1.25 * f / (f + 0.25))
+
+    def spread_out(self, P):
+        """how the skin follows, worked out once in the pose of the file. What a muscle gains in thickness the skin above gains in room: exactly
+        the same volume. The deeper the muscle lies, the wider and flatter that becomes, so fat hides it"""
+        s = self.shape
+        x, n, area = s.file_points, s.file_normal, s.area
+        rows, cols, vals = [], [], []
+        ring = (np.arange(RINGS) + 0.5) / RINGS
+        bulge = 1.5 * (1 - (2 * ring - 1) ** 2)
+        bulge /= bulge.mean()  # thicker in the middle, but the whole is the same
+        near = {k: {k, ABOVE.get(k), *(j for j in SEGMENTS if ABOVE.get(j) == k)} for k in SEGMENTS}
+        name = np.array(SEGMENTS)
+        self.axis = np.zeros((self.n, RINGS, 3))
+        for m in range(self.n):
+            p = P[self.start[m] : self.end[m]]
+            at = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+            spots = (self.meat[m, 0] + ring * (self.meat[m, 1] - self.meat[m, 0])) * at[-1]
+            axis = np.stack([np.interp(spots, at, p[:, k]) for k in range(3)], 1)
+            self.axis[m] = axis
+            parts = {name[i] for h in range(self.start[m], self.end[m]) for i in (self.a[h], self.b[h])}
+            on = np.flatnonzero(np.isin(name[s.segment], list(set().union(*(near[k] for k in parts)) - {None})))
+            long = self.usual[m] / RINGS
+            thick = np.sqrt(self.volume[m] / self.usual[m] / np.pi)
+            way = np.gradient(axis, axis=0)
+            way /= np.linalg.norm(way, axis=1, keepdims=True)
+            for k in range(RINGS):
+                d = x[on] - axis[k]
+                t = d @ way[k]
+                d -= t[:, None] * way[k]
+                far = np.linalg.norm(d, axis=1)
+                up = np.maximum((d * n[on]).sum(1) / np.maximum(far, 1e-6), 0) ** 2
+                close = np.abs(t) < 1.5 * long + 0.04
+                if not (close & (up > 0.3)).any():
+                    continue
+                deep = max(far[close & (up > 0.3)].min(), 0.004)
+                wide = max(0.75 * deep + 0.6 * thick, 0.018)
+                g = up * np.exp(-np.maximum(far**2 - deep**2, 0) / (2 * wide**2)) * np.exp(-0.5 * (t / max(0.8 * long, 0.016)) ** 2)
+                g[(g < 0.02 * g.max()) | ~close] = 0
+                total = (g * area[on]).sum()
+                i = np.flatnonzero(g)
+                rows.append(on[i]), cols.append(np.full(len(i), m * RINGS + k)), vals.append(g[i] * bulge[k] * long / total)
+        size = (len(x), self.n * RINGS)
+        self.map = csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), size)
+        # how much each muscle has to say about the firmness below a point of the skin
+        one = csr_matrix((np.ones(self.n * RINGS), (np.arange(self.n * RINGS), np.repeat(np.arange(self.n), RINGS))), (self.n * RINGS, self.n))
+        T = csr_matrix(self.map @ one)
+        self.firmness = csr_matrix(T.multiply(1 / np.maximum(np.asarray(T.sum(1)), 1e-9)))
+        # cords
+        rows, cols, vals, self.cord_of, self.cord_name = [], [], [], [], []
+        for q in "lr":
+            for name_, h0, h1, wide, place in CORDS:
+                m = self.names.index(f"{name_}_{q}")
+                p = P[self.start[m] + h0 : self.start[m] + h1 + 1]
+                parts = {name[i] for h in range(self.start[m] + h0, self.start[m] + h1 + 1) for i in (self.a[h], self.b[h])}
+                on = np.flatnonzero(np.isin(name[s.segment], list(parts)))
+                line = np.concatenate([a + (b - a) * np.linspace(0, 1, 24)[:, None] for a, b in zip(p, p[1:])])
+                d = x[on][:, None] - line[None]
+                far = np.linalg.norm(d, axis=2)
+                i = far.argmin(1)
+                r = far[np.arange(len(on)), i]
+                up = (d[np.arange(len(on)), i] * n[on]).sum(1) / np.maximum(r, 1e-6)
+                t = i / (len(line) - 1)
+                side = np.sqrt(np.maximum(r**2 * (1 - up**2), 0))  # beside the cord, along the skin
+                wide *= s.scale
+                h = (
+                    wide
+                    * np.exp(-0.5 * (side / (1.1 * wide)) ** 2)
+                    * (up > 0.35)
+                    * ramp(t, 0.02, 0.3)
+                    * (1 - ramp(t, 0.8, 1.0))
+                    * (r < 0.045 * s.scale)
+                )
+                h *= 0.75 * np.exp(-s.fat[on] / 0.005)
+                k = np.flatnonzero(h > 1e-5)
+                rows.append(on[k]), cols.append(np.full(len(k), len(self.cord_of))), vals.append(h[k])
+                self.cord_of.append(m), self.cord_name.append(f"{place}_{q}")
+        self.cords = csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), (len(x), len(self.cord_of)))
+        self.cord_of = np.array(self.cord_of)
+
+    def firm(self):
+        """0 to 1 for every point of the skin: how tense the flesh below is"""
+        return self.firmness @ self.active
+
+    def mesh(self, m, sides=10, rings=14):
+        """the meat of one muscle as a closed body, where it is now -> points, faces. Its volume stays the same however short it gets"""
+        p = self.holds[self.start[m] : self.end[m]]
+        at = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+        s = np.linspace(0, 1, rings + 1)
+        mid = 0.5 * (self.meat[m, 0] + self.meat[m, 1]) * at[-1]
+        spots = np.clip(mid + (s - 0.5) * self.length[m], 0, at[-1])
+        axis = np.stack([np.interp(spots, at, p[:, k]) for k in range(3)], 1)
+        way = np.gradient(axis, axis=0)
+        way /= np.linalg.norm(way, axis=1, keepdims=True)
+        side = np.cross(way, [0.3, 0.2, 0.93])
+        side /= np.linalg.norm(side, axis=1, keepdims=True)
+        other = np.cross(way, side)
+        wide = np.sqrt(np.maximum(1 - (2 * s - 1) ** 2, 0))
+        a = np.arange(sides) * 2 * np.pi / sides
+        ring = lambda r: np.concatenate(
+            [axis[k] + r * wide[k] * (np.cos(a)[:, None] * side[k] + np.sin(a)[:, None] * other[k]) for k in range(1, rings)]
+        )
+        i = np.arange(sides)
+        j = (i + 1) % sides
+        F = [np.c_[k * sides + i, k * sides + j, (k + 1) * sides + j] for k in range(rings - 2)]
+        F += [np.c_[k * sides + i, (k + 1) * sides + j, (k + 1) * sides + i] for k in range(rings - 2)]
+        n, last = sides * (rings - 1), (rings - 2) * sides
+        F += [np.c_[np.full(sides, n), j, i], np.c_[np.full(sides, n + 1), last + i, last + j]]
+        F = np.concatenate(F)
+        # as thick as the volume asks for, bends included
+        from .shape import volume
+
+        build = lambda r: np.concatenate((ring(r), axis[:1], axis[-1:]))
+        one = volume(build(0.01), F)
+        if one < 0:
+            F, one = F[:, ::-1], -one
+        return build(0.01 * np.sqrt(self.volume[m] / one)), F
