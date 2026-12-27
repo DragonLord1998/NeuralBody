@@ -69,6 +69,26 @@ function thin(at, of, by, table, f, out) {
   return out;
 }
 
+/** the same for three columns, the skin over all of the flesh: the longest sum of all */
+function thin3(at, of, by, table, out) {
+  for (let i = 0; i < at.length - 1; i++) {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let k = at[i], end = at[i + 1]; k < end; k++) {
+      const v = by[k];
+      const c = 3 * of[k];
+      x += v * table[c];
+      y += v * table[c + 1];
+      z += v * table[c + 2];
+    }
+    out[3 * i] = x;
+    out[3 * i + 1] = y;
+    out[3 * i + 2] = z;
+  }
+  return out;
+}
+
 /** out += table (n x a) * weights (a x b), for columns of the table that begin at `from` in the weights */
 function dense(table, a, weights, from, b, out) {
   const n = table.length / a;
@@ -94,6 +114,25 @@ function dense(table, a, weights, from, b, out) {
       let w = (from + p) * b;
       for (let k = o; k < o + b; k++) out[k] += v * weights[w++];
     }
+  }
+  return out;
+}
+
+/** a table (n x a) times weights (a x 3) */
+function dense3(table, a, weights, out) {
+  for (let i = 0, t = 0; t < table.length; i += 3) {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let k = 0; k < 3 * a; k += 3) {
+      const v = table[t++];
+      x += v * weights[k];
+      y += v * weights[k + 1];
+      z += v * weights[k + 2];
+    }
+    out[i] = x;
+    out[i + 1] = y;
+    out[i + 2] = z;
   }
   return out;
 }
@@ -237,27 +276,29 @@ export class Tissue {
     times(h, f, d.w_near, 0, f, g);
     times(h3, 3 * f, d.w_near, f, f, g);
     above(times(up, f, d.w_near, 4 * f, f, g));
-    fix.fill(0);
-    return dense(g, f, d.w_out, 0, 3, fix);
+    return dense3(g, f, d.w_out, fix);
   }
 
   /** one step of 1/60 s; pull in g, in the axes of the skin */
   advance(pull) {
     const { d, n, seen, network } = this;
+    const { a, b, c, size, still, most } = d;
     const [u, u1, u2] = this.u;
     const [f1, f2] = this.pull;
     const next = u2; // the oldest is not needed any more once it has been looked at
     const base = this.fix.slice();
     for (let i = 0, k = 0; i < n; i++) {
-      const z = d.size[i];
+      const z = 1 / size[i];
       const s = i * 21;
       for (let q = 0; q < 3; q++, k++) {
-        base[k] = d.a[k] * u[k] + d.b[k] * u1[k] + d.c[k] * pull[k];
+        const now = u[k];
+        const before = u1[k];
+        const then = (base[k] = a[k] * now + b[k] * before + c[k] * pull[k]);
         if (!network) continue;
-        seen[s + q] = u[k] / z;
-        seen[s + 3 + q] = (u[k] - u1[k]) / z;
-        seen[s + 6 + q] = (u1[k] - u2[k]) / z;
-        seen[s + 9 + q] = (base[k] - u[k]) / z;
+        seen[s + q] = now * z;
+        seen[s + 3 + q] = (now - before) * z;
+        seen[s + 6 + q] = (before - u2[k]) * z;
+        seen[s + 9 + q] = (then - now) * z;
         seen[s + 12 + q] = pull[k];
         seen[s + 15 + q] = f1[k];
         seen[s + 18 + q] = f2[k];
@@ -265,9 +306,9 @@ export class Tissue {
     }
     const fix = network && this.correct();
     for (let i = 0, k = 0; i < n; i++) {
-      const half = 0.5 * d.most[i]; // free up to half of the way it can go, then more and more slowly
+      const half = 0.5 * most[i]; // free up to half of the way it can go, then more and more slowly
       for (let q = 0; q < 3; q++, k++) {
-        const v = network ? base[k] + (fix[k] - d.still[k]) * d.size[i] : base[k];
+        const v = network ? base[k] + (fix[k] - still[k]) * size[i] : base[k];
         const over = Math.abs(v) - half;
         next[k] = over > 0 ? Math.sign(v) * half * (1 + Math.tanh(over / half)) : v;
       }
@@ -279,12 +320,32 @@ export class Tissue {
   /** where the points would be on stiff flesh, and their axes in the room */
   anchors(matrices) {
     const { d, n } = this;
-    const m = this.m.fill(0);
-    for (let i = 0; i < n; i++)
-      for (let k = d.bones_at[i]; k < d.bones_at[i + 1]; k++) {
-        const v = d.bones_by[k];
-        if (v) for (let q = i * 12, b = d.bones_of[k] * 12; q < i * 12 + 12; q++, b++) m[q] += v * matrices[b];
+    const { m } = this;
+    const { bones_at, bones_of, bones_by } = d;
+    for (let i = 0; i < n; i++) {
+      // a row of the bones at a time, so that the sums need not go through the memory
+      const from = bones_at[i];
+      const to = bones_at[i + 1];
+      for (let r = 0; r < 12; r += 4) {
+        let x = 0;
+        let y = 0;
+        let z = 0;
+        let w = 0;
+        for (let k = from; k < to; k++) {
+          const v = bones_by[k];
+          const b = 12 * bones_of[k] + r;
+          x += v * matrices[b];
+          y += v * matrices[b + 1];
+          z += v * matrices[b + 2];
+          w += v * matrices[b + 3];
+        }
+        const o = 12 * i + r;
+        m[o] = x;
+        m[o + 1] = y;
+        m[o + 2] = z;
+        m[o + 3] = w;
       }
+    }
     const x = new Float64Array(n * 3);
     const axes = new Float64Array(n * 9);
     for (let i = 0; i < n; i++) {
@@ -403,8 +464,14 @@ export class Tissue {
     for (let i = 0; i < n; i++)
       for (let p = 0; p < 3; p++)
         moved[i * 3 + p] = d.frame[i * 9 + 3 * p] * u[i * 3] + d.frame[i * 9 + 3 * p + 1] * u[i * 3 + 1] + d.frame[i * 9 + 3 * p + 2] * u[i * 3 + 2];
-    thin(d.lay_at, d.lay_of, d.lay_by, moved, 3, skin);
-    for (let i = 0; i < d.one.length; i++) for (let p = 0; p < 3; p++) offset[i * 3 + p] = skin[d.one[i] * 3 + p];
+    thin3(d.lay_at, d.lay_of, d.lay_by, moved, skin);
+    const { one } = d;
+    for (let i = 0; i < one.length; i++) {
+      const o = 3 * one[i];
+      offset[3 * i] = skin[o];
+      offset[3 * i + 1] = skin[o + 1];
+      offset[3 * i + 2] = skin[o + 2];
+    }
     return offset;
   }
 }

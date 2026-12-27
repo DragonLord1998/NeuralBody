@@ -159,6 +159,15 @@ The points are strewn at random. Before the skin was evened out, with seven nets
 
 The browser version was timed in Node.js, without drawing anything.
 
+Its loops have become leaner since, with the same skin to 0.0001 mm. Old against new in one go, with other work beside it, a moment of the prepared file (20 mm):
+
+| | Old, middle and 95 of 100 below | New |
+| --- | --- | --- |
+| Alex with the network, one plain run | 11.9, 12.8 | 7.0, 8.0 |
+| the same, of each moment the quickest of three runs | 11.0, 11.8 | 6.0, 7.0 |
+| Alex with springs alone, one plain run | 6.9, 7.0 | 3.0, 3.0 |
+| the same, of each moment the quickest of three runs | 6.0, 7.0 | 2.8, 3.0 |
+
 The file for a page has its points 20 mm apart (`--apart` changes that); in Python it is `Body(character, apart=0.020)`. `network=False` leaves the network out. Building a `Body` takes about 5 s.
 
 ## Training
