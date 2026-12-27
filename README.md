@@ -225,9 +225,9 @@ Thirty a second: flesh, breath, muscles and colour of the prepared file, in ms o
 
 | | Alex | Sam |
 | --- | --- | --- |
-| One plain run, time of the processor | 5.0, 7.4 | 4.0, 6.0 |
-| Three runs, of each moment the quickest | 4.5, 5.6 | 3.6, 4.4 |
-| One plain run, by the clock | 5.5, 8.0 | 4.6, 6.6 |
+| One plain run, time of the processor | 5.2, 7.9 | 4.5, 10.1 |
+| Three runs, of each moment the quickest | 5.0, 5.9 | 4.2, 4.9 |
+| One plain run, by the clock | 5.3, 8.1 | 4.7, 10.2 |
 | The same while other programs took turns on the same core (an earlier version) | 21.4, 35.9 | 16.8, 27.1 |
 
 The first three rows are from a processor that was cool and had little else to do. With other work beside it, it took about twice as long. When it gets too hot, its clock falls to as little as an eighth.

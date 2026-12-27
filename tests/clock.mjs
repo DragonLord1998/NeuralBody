@@ -7,8 +7,10 @@ const ENOUGH = 0.9; // so many of the times must have been taken at that pace
 const seen = [];
 const mhz = (core, what) => Number(readFileSync(`/sys/devices/system/cpu/cpu${core}/cpufreq/${what}`, 'utf8')) / 1000;
 
-// Of the two parts only the sum is measured; how it is split is a guess, and wrong for a few milliseconds
+// Of the two parts only the sum is measured, how it is split is a guess. Linux counts for a thread at every tick only, once in 1 to 4 ms; asked for the
+// whole program it counts up to now, and the thread with it
 export function busy() {
+  process.cpuUsage();
   const { user, system } = (process.threadCpuUsage ?? process.cpuUsage).call(process);
   return (user + system) / 1000;
 }
