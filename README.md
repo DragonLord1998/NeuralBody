@@ -114,7 +114,7 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 
 ## Not there yet
 
-- The network is still a quarter to a third of the movement away from the simulation. It is a little lopsided: the two sides of Alex differ by up to 8 points of a hundred, depending on how the points happen to lie.
+- The network is still a quarter to a third of the movement away from the simulation. It is a little lopsided: the two sides of Alex differ by up to 7 points of a hundred, depending on how the points happen to lie.
 - The volume of the body is not kept exactly while soft parts swing: up to 1.0 % off in the jumping test on Alex (the simulation itself: up to 0.4 %, in jumping jacks and running). The test allows 1.5 %.
 - Soft parts do not touch each other or a chair: the simulation knows no contact. Deep folds of the belly are only roughly right.
 - Only the feet carry weight. Somebody who sits, lies or leans needs torques from an engine (`body.step(..., torque=...)`).
