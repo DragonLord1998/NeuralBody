@@ -119,7 +119,10 @@ class Flesh:
         self.ed = X[e[:, 1]] - X[e[:, 0]]
         self.el = np.linalg.norm(self.ed, axis=1)
         self.ek = np.sqrt(3) / 2 * SKIN * (0.5 + 0.5 * firmer[e].mean(1)) * np.ones(len(e))
-        self.E = sp.csr_matrix((np.r_[-np.ones(len(e)), np.ones(len(e))], (np.r_[np.arange(len(e))] .repeat(1).tolist() * 2, np.r_[e[:, 0], e[:, 1]])), (len(e), self.free))
+        self.E = sp.csr_matrix(
+            (np.r_[-np.ones(len(e)), np.ones(len(e))], (np.r_[np.arange(len(e))].repeat(1).tolist() * 2, np.r_[e[:, 0], e[:, 1]])),
+            (len(e), self.free),
+        )
         self.Et = self.E.T.tocsr()
         self.stiff = self.stiffness(T, grad)
         w = 9 / (4 * H * H)
@@ -327,7 +330,10 @@ def main():
         bones, moved, left = play(c, motion, flesh)
         np.savez_compressed(folder / f"part_{name}.npz", bones=bones, moved=moved, firmer=firmer.astype(np.float32), left=left)
         (folder / f"part_{name}.npz").rename(folder / f"{name}.npz")
-        print(f"{name}: {len(layer.points)} points, {len(moved)} moments, up to {1000 * np.abs(moved).max():.0f} mm, {time.time() - t:.0f} s, forces fit to {left:.4f}", flush=True)
+        print(
+            f"{name}: {len(layer.points)} points, {len(moved)} moments, up to {1000 * np.abs(moved).max():.0f} mm, {time.time() - t:.0f} s, forces fit to {left:.4f}",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

@@ -97,6 +97,8 @@ class Muscles:
         self.end = np.r_[self.start[1:], len(self.of)]
         self.go = np.flatnonzero(np.r_[np.diff(self.of) == 0, False])  # pieces of the way: from this hold to the next
         self.over = np.flatnonzero((self.a != self.b) & (np.r_[False, np.diff(self.of) == 0] & np.r_[np.diff(self.of) == 0, False]))
+        end = [SEGMENTS[self.b[i]][:4] for i in self.over]
+        self.sheath = np.isin(end, ["foot", "hand", "thig"])
         # which holds move with which joint, and how much
         under = self.dynamics.under[1:]
         # joints x holds. A rope on a wheel pushes through the middle of the wheel: only its far end turns the joint
@@ -118,7 +120,6 @@ class Muscles:
         made = np.swapaxes(c.made, 1, 2)
         P, _, line = self.ways(made, c.file_joints)
         self.active = np.full(n, TONE)
-        self.low = np.full(n, TONE)
         self.guess = None
         self.length = self.short(line, np.zeros(n))
         self.usual = self.length.copy()
@@ -182,14 +183,20 @@ class Muscles:
         i = self.over
         r = self.stretch[i]
         half = np.maximum(self.bent, 0.42)  # cosine of half the angle of the joint
-        # Round the outside of a bend a muscle lies like a rope on a wheel: its two straight pieces meet further out. On the inside it goes the short way, as far as its sheath lets it
+        # Round the outside of a bend a muscle lies like a rope on a wheel: its two straight pieces meet further out. On the inside it goes the short way; at hip, ankle and wrist sheaths hold it down
         way = o[i] / np.maximum(np.linalg.norm(o[i], axis=1), 1e-9)[:, None]
         a, d = P[i - 1] - at[self.b[i]], P[i + 1] - P[i - 1]
         a1, d1 = a - way * (a * way).sum(1, keepdims=True), d - way * (d * way).sum(1, keepdims=True)
-        t = np.clip(-(a1 * d1).sum(1) / np.maximum((d1 * d1).sum(1), 1e-9), 0, 1)
+        where = -(a1 * d1).sum(1) / np.maximum((d1 * d1).sum(1), 1e-9)
+        t = np.clip(where, 0, 1)
         short = ((a + t[:, None] * d) * way).sum(1)
         inside = short > r
-        P[i] = at[self.b[i]] + way * np.where(inside, np.minimum(short, 1.3 * r), r / half)[:, None]
+        wheel = way * np.where(inside, np.where(self.sheath, np.minimum(short, 1.3 * r), r), r / half)[:, None]
+        # off the wheel: straight from hold to hold. In a deep bend both holds can even lie on one side of its middle line
+        low = np.minimum((a * way).sum(1), ((a + d) * way).sum(1))
+        aside = np.maximum(ramp(where, 0.8, 1), 1 - ramp(where, 0, 0.2)) * ramp(low, 0.2 * r, 0.8 * r) * ramp(-self.bent, -0.85, -0.6)
+        free = np.where(self.sheath, 0, np.maximum(ramp(short, r, 1.3 * r), aside))[:, None]
+        P[i] = at[self.b[i]] + wheel + free * (a + np.clip(t, 0.03, 0.97)[:, None] * d - wheel)
         less = np.where(
             inside, 0, 2 * r * (np.sqrt(1 - half**2) / half - np.arccos(half))
         )  # the rope lies on the wheel, it does not go to the corner
@@ -232,9 +239,7 @@ class Muscles:
         good = np.exp(-(((long - 1) / 0.55) ** 2)) * np.cos(self.slant)  # a muscle far from its best length is weaker
         A = L * (self.strong * good)
         size = np.maximum(np.abs(A).sum(1) * 0.3, 1.0)
-        low = self.low
-        if extra or effort:
-            low = low.copy()
+        low = self.across(A, need, size)
         if extra:
             for k, v in extra.items():
                 for q in "lr":
@@ -244,10 +249,6 @@ class Muscles:
             low = np.maximum(low, self.asked(effort, A, size))
         low = np.minimum(low, 0.9)
         a, self.guess = share(A / size[:, None], need / size, low, self.power, guess=self.guess)
-        # those across from the working ones hold a little against them
-        load = np.clip(need / size, -1, 1)
-        across = np.maximum(-(A / size[:, None]).T @ load, 0)
-        self.low = np.clip(TONE + AGAINST * across / max(across.max(), 1e-9) * min(1.0, float(np.abs(load).max()) * 2), TONE, 0.2)
         k = np.where(a > self.active, 1 - np.exp(-dt / RISE), 1 - np.exp(-dt / FALL))
         self.active = self.active + k * (a - self.active)
         self.asked_for, self.torque, self.made, self.levers, self.holds = a, need, A @ a, L, P
@@ -255,6 +256,15 @@ class Muscles:
         self.length = self.short(line, np.clip(self.pull / self.strong, 0, 1))
         self.lift = self.skin()
         return self.lift
+
+    def across(self, A, need, size):
+        """those across from the working muscles hold a little against them, in every joint at most a seventh of what it needs"""
+        load = np.clip(need / size, -1, 1)
+        q = np.maximum(-(A / size[:, None]).T @ load, 0)
+        more = np.clip(AGAINST * q / max(q.max(), 1e-9) * min(1.0, float(np.abs(load).max()) * 2), 0, 0.2)
+        B = np.abs(A)
+        fits = np.minimum(1, (0.15 * np.abs(need) + 0.2) / np.maximum(B @ more, 1e-9))
+        return TONE + more * np.where(B > 0.02 * size[:, None], fits[:, None], 1).min(0)
 
     def asked(self, effort, A, size):
         """an engine says how hard a joint works; if that is more than the movement explains, everything around the joint tightens"""

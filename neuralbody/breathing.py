@@ -175,8 +175,8 @@ class Chest:
                 far = np.where(c < 0, np.minimum(far, (inner - mid) / np.minimum(c, -1e-9)), far) * close
                 x, z = mid + far * c, 0.5 * (z0 + z1) + far * d
                 # the diaphragm is a dome: the floor of the lung is lowest at the wall
-                floor = 0.055 * s.scale * (1 - u) ** 4 * (((x - 0.03 * s.scale) / max(b, 1e-6)) ** 2 + ((z - 0.5 * (z0 + z1)) / half_deep) ** 2)
-                P.append(np.stack((m * x, h - np.minimum(floor, 0.07 * s.scale), z), 1))
+                floor = 0.030 * s.scale * (1 - u) ** 4 * (((x - 0.03 * s.scale) / max(b, 1e-6)) ** 2 + ((z - 0.5 * (z0 + z1)) / half_deep) ** 2)
+                P.append(np.stack((m * x, h - np.minimum(floor, 0.034 * s.scale), z), 1))
             P = np.concatenate(P)
             i = np.arange(sides)
             j = (i + 1) % sides

@@ -1,0 +1,214 @@
+"""Soft tissue in time: a small network that learned from the slow simulation how flesh follows the bones. Needs numpy only (scipy for the start).
+
+Every point of the soft layer is first a spring with its own swing and loss, solved exactly, so nothing can blow up. On top of that a network
+looks at the last three moments of a point and of its neighbours, near ones and, over a coarser net, far ones, and corrects the spring. It sees
+everything in axes of the skin and in units of what the place gives way under its own weight; that is why it works on bodies it never saw.
+
+    t = Tissue(character)                 or use=("belly", "thighs"), softer={"chest": 1.3}
+    offset = t.step(matrices, dt)         metres for every point of the closed skin, in the axes of the file
+
+The network always goes 60 steps a second, whatever the pictures do. How it is trained: train/train.py"""
+
+from pathlib import Path
+
+import numpy as np
+import scipy.sparse as sp
+from scipy.spatial import cKDTree
+
+from .layer import FAT_FIRM, USUAL, Layer, square
+
+STEP, G, HEAVY = 1 / 60, 9.81, 1000.0
+COARSE = 0.036  # metres between the points of the coarse net
+STATIC = 9  # numbers that say what a place is like
+SEEN = 21  # numbers that say how it moves
+WEIGHTS = Path(__file__).with_name("tissue.npz")
+MOST = 0.06  # metres; nothing goes farther than this
+
+
+class Net:
+    """what the points of a layer have to do with each other, as thin matrices; the same for training and use"""
+
+    def __init__(self, layer):
+        l = self.layer = layer
+        n = self.n = len(l.points)
+        self.near = self.between(l.points, l.frame_now(), l.near)
+        # a coarse net above
+        order, free, take = np.random.default_rng(1).permutation(n), np.ones(n, bool), []
+        tree = cKDTree(np.c_[l.points, 0.02 * l.normal])
+        ball = tree.query_ball_point(tree.data, COARSE)
+        for i in order:
+            if free[i]:
+                take.append(i)
+                free[ball[i]] = False
+        t = self.take = np.sort(take)
+        top = cKDTree(tree.data[t])
+        k = min(3, len(t))
+        d, i = top.query(tree.data, k)
+        d, i = d.reshape(n, k), i.reshape(n, k)
+        w = np.exp(-((d / (0.6 * COARSE)) ** 2)) + 1e-9
+        w /= w.sum(1, keepdims=True)
+        up = sp.csr_matrix((w.ravel(), (np.repeat(np.arange(n), k), i.ravel())), (n, len(t)))
+        down = sp.diags(1 / np.maximum(np.asarray(up.sum(0)).ravel(), 1e-9)) @ up.T
+        self.up, self.down = up.astype(np.float32).tocsr(), down.astype(np.float32).tocsr()
+        k = min(7, len(t))
+        _, i = top.query(top.data, k)
+        near = i[:, 1:] if k > 1 else np.zeros((len(t), 1), int)
+        self.far = self.between(l.points[t], l.frame_now()[t], near)
+
+    @staticmethod
+    def between(x, frame, near):
+        """a matrix with three rows for each point: the mean of the neighbours, and how a value changes along and across"""
+        n, k = near.shape
+        d = np.einsum("nab,nka->nkb", frame, x[near] - x[:, None])[:, :, :2]
+        size = np.sqrt((d**2).sum(2).mean()) + 1e-9
+        v = np.stack((np.full((n, k), 1 / k), d[:, :, 0] / size / k, d[:, :, 1] / size / k), 1)
+        rows = np.arange(3 * n).reshape(n, 3, 1).repeat(k, 2)
+        return sp.csr_matrix((v.ravel().astype(np.float32), (rows.ravel(), near[:, None].repeat(3, 1).ravel())), (3 * n, n))
+
+    def static(self, firmer):
+        """what each place is like, and a first guess of how fast it swings (radians a second) if it hung alone"""
+        l = self.layer
+        firm = l.firm * firmer
+        fat, meat = l.fat, np.maximum(l.depth - l.fat, 1e-3)
+        slow = np.sqrt(HEAVY) * (fat / np.sqrt(FAT_FIRM * firmer) + meat / np.sqrt(firm))  # seconds a wave needs to the bone
+        own = np.pi / 2 / slow
+        around, across = (self.near @ l.soft).reshape(-1, 3)[:, :2].T
+        s = [np.log(own / 40), 25 * l.depth - 1, 100 * fat - 1, np.log(firm / 2500), l.soft, 4 * (around - l.soft)]
+        s += [100 * ((self.near @ l.depth)[::3] - l.depth), 4 * across, np.full(self.n, 4 * (l.shape.scale - 1))]
+        s = np.stack(s, 1)
+        return s.astype(np.float32), own.astype(np.float32)
+
+
+def springs(own, tune, xp=np):
+    """a spring that is let go for one step, exactly: next = a x now + b x before + c x load. tune: n x 6, corrections of swing and loss for each axis"""
+    w = own[:, None] * xp.exp(1.2 * xp.tanh(tune[:, :3]))
+    z = 0.32 * xp.exp(1.1 * xp.tanh(tune[:, 3:]))  # part of the critical loss
+    e = xp.exp(-z * w * STEP)
+    a = 2 * e * xp.cos(w * STEP * xp.sqrt(1 - z * z))
+    b = -e * e
+    return a, b, (1 - a - b) * G / (w * w)
+
+
+class Anchors:
+    """where the points would be on stiff flesh, their axes in the room, and what pulls at them there"""
+
+    def __init__(self, layer, hold):
+        n, k = layer.bones.shape
+        many = len(layer.shape.character.parent)
+        self.w = sp.csr_matrix((layer.weights.ravel(), (np.repeat(np.arange(n), k), layer.bones.ravel())), (n, many))
+        self.x = np.c_[layer.file_points, np.ones(n)]
+        self.frame = layer.frame
+        self.hold = (hold[:, None] * layer.frame[:, 1]).astype(np.float32)  # what it bears of its weight in the file
+
+    def at(self, matrices):
+        m = (self.w @ matrices.reshape(-1, 12)).reshape(-1, 3, 4)
+        x = (m @ self.x[:, :, None])[:, :, 0]
+        return x, (square(m[:, :, :3]) @ self.frame).astype(np.float32)
+
+    def load(self, axes, speeding):
+        """in g, in the axes of the skin; speeding: metres per second squared, in the room"""
+        pull = (speeding / -G).astype(np.float32)
+        pull[:, 1] -= 1
+        return (pull[:, None] @ axes)[:, 0] + self.hold
+
+
+class Tissue:
+    """
+    step(matrices, dt)    matrices: those of Character.matrices (J x 3 x 4, or J x 12) -> metres for every closed point of the skin
+    moved                 the same for the points of the layer, in the file's axes
+    tense(times)          how many times firmer than at rest each point is just now (tensed muscles)
+    clear()               forget the past, after a cut
+    network               False: the springs alone, to compare
+    """
+
+    def __init__(self, character, use=USUAL, softer=None, weights=WEIGHTS, network=True, layer=None, firmer=1.0):
+        self.layer = layer or Layer(character, use=use, softer=softer)
+        self.net = Net(self.layer)
+        self.w = {k: v.astype(np.float32) for k, v in np.load(weights).items()}
+        self.network = network
+        self.hold = np.broadcast_to(np.asarray(firmer, float), (self.net.n,)) / self.layer.softer
+        self.anchors = Anchors(self.layer, self.hold)
+        self.frame = self.layer.frame.astype(np.float32)
+        s, l = self.layer.shape, self.layer
+        rows = np.repeat(l.skin, l.of.shape[1])
+        self.lay = sp.csr_matrix((l.share.ravel().astype(np.float32), (rows, l.of.ravel())), (len(s.points), self.net.n))
+        self.tense(1.0)
+        self.clear()
+
+    def clear(self):
+        self.u = [np.zeros((self.net.n, 3), np.float32)] * 3
+        self.f = [np.zeros((self.net.n, 3), np.float32)] * 3
+        self.was, self.wait, self.last = [], 0.0, None
+        self.steady = False
+
+    def tense(self, times):
+        firmer = self.hold * times
+        static, own = self.net.static(firmer)
+        w = self.w
+        self.a, self.b, self.c = (v.astype(np.float32) for v in springs(own, _tune(static, w)))
+        self.size = self.c.mean(1, keepdims=True) / (1 - self.a - self.b).mean(1, keepdims=True)  # what 1 g moves it by
+        self.known = static @ w["static"] + w["start"]
+        self.still = 0.0
+        if self.network:
+            self.still = self.correct(np.zeros((self.net.n, SEEN), np.float32))
+
+    def correct(self, seen):
+        w, n = self.w, self.net
+        h = np.maximum(seen @ w["seen"] + self.known, 0)
+        c = n.down @ h
+        for k in ("far1", "far2"):
+            c = c + np.maximum(np.concatenate((c, (n.far @ c).reshape(len(c), -1)), 1) @ w[k] + w[k + "_start"], 0)
+        h = np.maximum(np.concatenate((h, (n.near @ h).reshape(len(h), -1), n.up @ c), 1) @ w["near"] + w["near_start"], 0)
+        return h @ w["out"]
+
+    def advance(self, load):
+        """one step of 1/60 s; load in g, in the axes of the skin"""
+        u, f = self.u, self.f
+        f = [load, f[0], f[1]]
+        base = self.a * u[0] + self.b * u[1] + self.c * f[0]
+        new = base
+        if self.network:
+            z = self.size
+            seen = np.concatenate((u[0] / z, (u[0] - u[1]) / z, (u[1] - u[2]) / z, (base - u[0]) / z, *f), 1)
+            new = base + (self.correct(seen) - self.still) * z
+        new = MOST * np.tanh(new / MOST) if np.abs(new).max() > 0.5 * MOST else new
+        self.u, self.f = [new, u[0], u[1]], f
+
+    def step(self, matrices, dt):
+        m = np.asarray(matrices, float).reshape(-1, 3, 4)
+        x, R = self.anchors.at(m)
+        if self.last is None or np.abs(x - self.last[0]).max() > 1.2:  # the first picture, or a cut: hang still
+            self.clear()
+            self.was, self.last = [x, x], (x, R)
+            load = self.anchors.load(R, 0 * x)
+            self.f = [load] * 3
+            self.u = [(load * self.c / (1 - self.a - self.b)).astype(np.float32)] * 3
+            for _ in range(40):
+                self.advance(load)
+                self.u = [self.u[0]] * 3
+            self.past = x
+            return self.out()
+        x0, R0 = self.last
+        before = self.past  # the picture before the last, for a round curve through three pictures
+        self.wait += dt
+        many = min(int(self.wait / STEP + 1e-6), 8)
+        for k in range(many):
+            t = 1 - (self.wait - (k + 1) * STEP) / dt  # 0: last picture, 1: this one
+            t = min(max(t, 0.0), 1.0)
+            at = x0 + t * (x - x0) + 0.5 * t * (t - 1) * (x - 2 * x0 + before)
+            turn = R0 + t * (R - R0)
+            a = (at - 2 * self.was[0] + self.was[1]) / STEP**2
+            self.was = [at, self.was[0]]
+            self.advance(self.anchors.load(turn, a))
+        self.wait = max(self.wait - many * STEP, 0.0) if many < 8 else 0.0
+        self.last, self.past = (x, R), x0
+        return self.out()
+
+    def out(self):
+        self.moved = (self.frame @ self.u[0][:, :, None])[:, :, 0]
+        return self.lay @ self.moved
+
+
+def _tune(static, w, xp=np):
+    h = xp.tanh(static @ w["tune1"] + w["tune1_start"])
+    return h @ w["tune2"] + w["tune2_start"]

@@ -164,6 +164,10 @@ class Layer:
         self.made = np.einsum("nk,nkab->nab", self.weights, character.made[self.bones])
         self.frame = square(np.einsum("nba,nbc->nac", self.made, f))  # in the file
 
+    def frame_now(self):
+        """the same axes in the common pose"""
+        return np.stack((self.along, np.cross(self.normal, self.along), self.normal), 2)
+
 
 def unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)

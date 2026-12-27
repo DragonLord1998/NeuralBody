@@ -1,0 +1,147 @@
+"""Joint torques against MuJoCo, muscles that reproduce them, lever arms, constant volume, and what the skin does."""
+
+import mujoco
+import numpy as np
+
+from neuralbody import movements
+from neuralbody.dynamics import JOINTS, Dynamics
+from neuralbody.muscles import Muscles
+from neuralbody.shape import ABOVE, SEGMENTS, measure, volume
+from people import alex, frames, heavy, run
+
+
+def chain(s):
+    """the same 17 parts as a MuJoCo model with ball joints"""
+
+    def body(k):
+        i = SEGMENTS.index(k)
+        at = s.joint[k] - (s.joint[ABOVE[k]] if k in ABOVE else 0)
+        m, I = s.middle[i] - s.joint[k], s.inertia[i]
+        joint = '<joint type="ball"/>' if k in ABOVE else "<freejoint/>"
+        full = " ".join(f"{v:.9g}" for v in (I[0, 0], I[1, 1], I[2, 2], I[0, 1], I[0, 2], I[1, 2]))
+        inside = "".join(body(c) for c in SEGMENTS if ABOVE.get(c) == k)
+        t = lambda v: " ".join(f"{x:.9g}" for x in v)
+        return f'<body name="{k}" pos="{t(at)}">{joint}<inertial pos="{t(m)}" mass="{s.mass[i]:.9g}" fullinertia="{full}"/>{inside}</body>'
+
+    x = f'<mujoco><compiler balanceinertia="true"/><option gravity="0 -9.81 0"/><worldbody>{body("hips")}</worldbody></mujoco>'
+    return mujoco.MjModel.from_xml_string(x)
+
+
+def test_torques_like_mujoco():
+    c = alex()
+    s, m = measure(c), chain(measure(c))
+    d, dice = mujoco.MjData(m), np.random.default_rng(3)
+    size, pace, phase = dice.normal(0, 0.5, m.nv), dice.uniform(2, 7, m.nv), dice.uniform(0, 6, m.nv)
+
+    def put(t):
+        q = d.qpos.copy()
+        q[:] = m.qpos0
+        q[1] += 1.5  # far above the floor
+        mujoco.mj_integratePos(m, q, size * np.sin(pace * t + phase), 1.0)
+        return q
+
+    own, h = Dynamics(c, soft=0), 2e-4
+    own.aside[:] = 0  # turn about the bones themselves, as MuJoCo does here
+    ids = [m.body(k).id for k in SEGMENTS]
+    for t in (0.3, 1.1):
+        own.clear()
+        q = [put(t + k * h) for k in (-2, -1, 0, 1)]
+        turns, places = np.tile(np.eye(3), (len(c.parent), 1, 1)), np.zeros((len(c.parent), 3))
+        for p in q:
+            d.qpos[:] = p
+            mujoco.mj_kinematics(m, d)
+            turns[own.bone], places[own.bone] = d.xmat[ids].reshape(-1, 3, 3), d.xpos[ids]
+            got = own.step(turns, places, h)
+        v = [np.zeros(m.nv), np.zeros(m.nv)]
+        for a, b, o in ((q[1], q[2], 0), (q[2], q[3], 1)):
+            mujoco.mj_differentiatePos(m, v[o], h, a, b)
+        d.qpos[:], d.qvel[:], d.qacc[:] = q[2], (v[0] + v[1]) / 2, (v[1] - v[0]) / h
+        mujoco.mj_inverse(m, d)
+        turn = d.xmat[ids].reshape(-1, 3, 3)
+        want = np.array([turn[SEGMENTS.index(j)] @ d.qfrc_inverse[m.body(j).dofadr[0] :][:3] for j in JOINTS])
+        worst = np.abs(got - want).max()
+        print(f"largest torque {np.abs(want).max():.1f} Nm, largest difference {worst:.3f} Nm")
+        assert np.abs(want).max() > 20 and worst < 0.01 * np.abs(want).max()
+
+
+def test_muscles_make_the_torques():
+    for c in (alex(), heavy()):
+        m = Muscles(c)
+        for name, most in (("stand", 0.3), ("squats", 1.0), ("curls", 0.3), ("twists", 1.0), ("bends", 1.5), ("walk", 1.5)):
+            m.dynamics.clear()
+            left, need, skin = [], [], []
+            for k, (turns, places) in enumerate(frames(c, movements.ALL[name](c, 3.0))):
+                m.step(turns, places, 1 / 60)
+                if k > 20:
+                    left.append(np.abs(m.made - m.torque).max()), need.append(np.abs(m.torque).max()), skin.append([m.lift.min(), m.lift.max()])
+            left, skin = np.array(left), 1000 * np.array(skin)
+            print(
+                f"{c.height:.2f} m {name}: up to {max(need):.0f} Nm, not made by the muscles: {np.percentile(left, 90):.2f} Nm (nine of ten moments), "
+                f"worst {left.max():.1f}; skin {skin.min():.1f} to {skin.max():.1f} mm"
+            )
+            assert np.percentile(left, 90) < max(most, 0.03 * max(need))
+            assert -8 <= skin.min() and skin.max() <= 25  # muscles at most 15 mm; the thin lines of tendons come on top
+
+
+def test_lever_arms():
+    """in the ranges that measurements on people give"""
+    c = alex()
+    m = Muscles(c)
+    m.step(*next(frames(c, movements.stand(c))), 1 / 60)
+    from neuralbody.muscles import WAYS
+
+    def lever(muscle, joint, axis):
+        way = next(i for i, (j, _, a) in enumerate(WAYS) if j == joint and abs(a[axis]) > 0.9)
+        return 100 * m.levers[way, m.names.index(muscle)]
+
+    assert 2.5 < abs(lever("biceps_l", "forearm_l", 1)) < 5
+    assert 3.5 < abs(lever("soleus_l", "foot_l", 0)) < 6
+    assert 3 < abs(lever("vastus lateralis_l", "shin_l", 0)) < 5.5
+    assert 4 < abs(lever("back long_l", "spine", 0)) < 8
+    # McCullough et al. 2011 measured 53 mm for the Achilles tendon and 31 mm for the peroneus longus, which tips the foot outwards
+    assert 2.5 < abs(lever("peroneals_l", "foot_l", 2)) < 3.5
+
+
+def test_volume_stays():
+    c = alex()
+    m = Muscles(c)
+    i = m.names.index("biceps_l")
+    from neuralbody.muscles import WAYS
+
+    elbow = [k for k, (j, _, _) in enumerate(WAYS) if j == "forearm_l"][0]
+    seen, lever = [], []
+    for turns, places in frames(c, movements.curls(c, 2.0)):
+        m.step(turns, places, 1 / 60)
+        p, f = m.mesh(i)
+        seen.append((volume(p, f), m.length[i], m.area()[0][i]))
+        lever.append(100 * m.levers[elbow, i])
+    print(f"lever of the biceps through the whole curl: {min(lever):.1f} to {max(lever):.1f} cm")
+    assert min(lever) > 1.5, "a biceps never stretches the arm"
+    v, long, thick = np.array(seen).T
+    print(f"biceps {1e6 * v.mean():.0f} ml, changes {100 * np.ptp(v) / v.mean():.2f} %, length {100 * long.min():.1f} to {100 * long.max():.1f} cm")
+    assert np.ptp(v) / v.mean() < 0.02 and np.ptp(long) > 0.05
+    assert np.corrcoef(long, thick)[0, 1] < -0.95, "shorter is thicker"
+
+
+def test_fat_hides_muscles():
+    lift = []
+    for c in (alex(), heavy()):
+        m = Muscles(c)
+        s, on = m.shape, None
+        now = m.area()[0] * 0 + m.area()[1] * 1.3  # every muscle 30 % thicker
+        m.length = m.volume / now
+        up = m.skin()
+        on = s.segment == SEGMENTS.index("thigh_l")
+        lift.append((np.percentile(up[on], 95) / s.scale, float(np.median(s.fat[on]))))
+    print("lift of the thigh, fat:", lift)
+    assert lift[1][1] > lift[0][1] and lift[1][0] < 1.15 * lift[0][0]
+
+
+def test_activation_rises_faster_than_it_falls():
+    from neuralbody.muscles import FALL, RISE
+
+    assert RISE < FALL
+
+
+if __name__ == "__main__":
+    run(globals())
