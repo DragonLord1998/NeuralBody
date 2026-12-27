@@ -17,6 +17,7 @@ GIVE = 0.049  # how much longer a tendon is at full pull
 TONE = 0.015  # no muscle is ever quite slack
 AGAINST = 0.09  # muscles on the other side hold against it with so much of the effort
 RINGS = 5  # places along a muscle where its thickness reaches the skin
+TRUNK = ("hips", "spine", "chest")
 # joint, the bone whose axes count, axis in the common pose for the left side: which ways of turning muscles are responsible for.
 # The other ways of knee, elbow, wrist and ankle are held by their ligaments; turning the palm is left out, a skeleton has one bone there, not two
 WAYS = [(j, ABOVE[j], a) for j in ("spine", "chest", "neck") for a in np.eye(3)]
@@ -84,8 +85,10 @@ class Muscles:
         lean = s.weight * (1 - s.fat_share) / LEAN
         for q, m in (("l", 1), ("r", -1)):
             for name, f, l, w, at, way in TABLE:
-                for hold in read(way):
-                    a, b, o = self.hold(hold, q, m)
+                holds = read(way)
+                trunk = all(h[0] in TRUNK and not h[1] for h in holds)
+                for hold in holds:
+                    a, b, o = self.hold(hold, q, m, trunk)
                     A.append(a), B.append(b), O.append(o), M.append(len(self.names))
                 self.names.append(f"{name}_{q}")
                 pull.append(f * lean), fibre.append(l * s.scale), angle.append(w), meat.append(at)
@@ -141,7 +144,7 @@ class Muscles:
             x = on[:, 0] * m
             self.ear[q] = on[x > x.max() - 0.012 * s.scale].mean(0) - [m * 0.012 * s.scale, 0, 0]
 
-    def hold(self, hold, q, m):
+    def hold(self, hold, q, m, trunk=False):
         """a line of the table -> two parts (the same twice if it is fixed to one) and the place as seen from their joint"""
         a, b, v = hold
         s = self.shape
@@ -155,9 +158,17 @@ class Muscles:
         if b:
             return self.part[side(a)], self.part[side(b)], way(b) * v[0] + out(b) * v[1] + ahead * v[2]
         i = self.part[side(a)]
-        if a in ("hips", "spine", "chest"):
+        if a in TRUNK:
             p = s.inside(*v)
             p[0] *= m
+            # some skeletons bend the trunk high up between the shoulder blades: a rib below that joint goes with the bone below it.
+            # Muscles of the arm begin at the shoulder blade and stay with the upper trunk
+            if not trunk:
+                pass
+            elif a == "chest" and p[1] < J["chest"][1] - 0.01 * k:
+                i = self.part["spine"]
+            elif a == "spine" and p[1] > J["chest"][1] + 0.03 * k:
+                i = self.part["chest"]
         elif a == "head":
             p = self.ear[q] + v * [m * k, k, k]
         elif a == "neck":

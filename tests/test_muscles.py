@@ -85,6 +85,22 @@ def test_muscles_make_the_torques():
             assert -8 <= skin.min() and skin.max() <= 25  # muscles at most 15 mm; the thin lines of tendons come on top
 
 
+def test_hard_breathing():
+    """neck and belly help to breathe; the others only hold against them, on both skeletons (Alex bends its chest much higher up than Sam)"""
+    for c in (sam(), alex()):
+        turns, places = next(frames(c, movements.stand(c)))
+        for helpers in (
+            {"sternocleidomastoid": 0.4, "scalenes": 0.5, "trapezius": 0.2},
+            {"external oblique": 0.3, "internal oblique": 0.4, "rectus abdominis": 0.2},
+        ):
+            m = Muscles(c)
+            for _ in range(40):
+                m.step(turns, places, 1 / 30, extra=helpers)
+            i = m.active.argmax()
+            print(f"{who(c)}, {next(iter(helpers))} and others help: {m.names[i]} is tensed most, {100 * m.active[i]:.0f} %")
+            assert np.abs(m.made - m.torque).max() < 0.5 and m.active.max() < 0.95
+
+
 def test_lever_arms():
     """in the ranges that measurements on people give"""
     c = sam()

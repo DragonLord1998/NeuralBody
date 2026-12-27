@@ -61,10 +61,13 @@ TABLE = [
     ("rectus abdominis", _trunk(567), 0.29, 0.0, (0.04, 0.96), "hips .055 .020 .90 > spine .30 .038 .95 > chest .55 .055 .92"),
     ("external oblique", _trunk(1575), 0.12, 0.0, (0.08, 0.92), "chest .56 .115 .55 > spine .34 .122 .66 > hips .10 .055 .90"),
     ("internal oblique", _trunk(1345), 0.10, 0.0, (0.08, 0.92), "hips .19 .115 .40 > spine .30 .118 .62 > chest .50 .070 .88"),
-    ("back long", _trunk(1608), 0.12, 0.22, (0.05, 0.95), "hips .10 .025 .08 > spine .32 .030 .08 > chest .70 .035 .09"),
-    ("back outer", _trunk(1180), 0.11, 0.24, (0.05, 0.95), "hips .15 .055 .10 > spine .34 .062 .11 > chest .62 .075 .10"),
+    ("back long", _trunk(1608), 0.12, 0.22, (0.05, 0.95), "hips .10 .025 .08 > spine .32 .030 .08 > chest .70 .035 .09 > chest .90 .035 .10"),
+    ("back outer", _trunk(1180), 0.11, 0.24, (0.05, 0.95), "hips .15 .055 .10 > spine .34 .062 .11 > chest .62 .075 .10 > chest .86 .070 .11"),
     ("multifidus", _trunk(1058), 0.06, 0.0, (0.05, 0.95), "hips .10 .015 .12 > spine .38 .014 .12"),
     ("quadratus lumborum", _trunk(434), 0.09, 0.0, (0.05, 0.95), "hips .19 .075 .28 > chest .42 .055 .26"),
+    # between the ribs; they only do something on a skeleton that bends inside the rib cage. Cross-section: our estimate, 6 mm thick
+    ("intercostals front", _trunk(400), 0.05, 0.3, (0.05, 0.95), "spine .60 .075 .84 > chest .84 .060 .80"),
+    ("intercostals side", _trunk(500), 0.05, 0.3, (0.05, 0.95), "spine .60 .130 .45 > chest .84 .115 .42"),
     ("neck to back", _neck((126.5, 102.5), (17.4, 9.7), (22.8, 17.6), (18.7, 14.0)), 0.07, 0.0, (0.05, 0.95), "chest .82 .020 .10 > chest/neck 0 .018 -.026 > neck .70 .014 -.022"),
     # ---- neck ----
     ("sternocleidomastoid", _neck((221.6, 88.4), (123.3, 44.5), (123.3, 43.0)), 0.13, 0.0, (0.10, 0.90), "chest .915 .018 .84 > neck .35 .040 .030 > head -.018 -.022 -.012"),
