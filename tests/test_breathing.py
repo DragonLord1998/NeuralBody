@@ -1,8 +1,10 @@
 """The air that goes in is the volume the body grows by and the volume the lungs gain; ribs, diaphragm; rate, depth and the debt."""
 
+import nce
 import numpy as np
 
-from neuralbody.breathing import Breath, Chest
+from neuralbody.breath import Breath, Lungs
+from neuralbody.breathing import Chest
 from neuralbody.shape import measure, volume
 from people import alex, heavy, run, sam, who
 
@@ -75,6 +77,44 @@ def test_deeper_and_faster():
         print(f"{weight} kg: breaths a minute {', '.join(f'{v:.0f}' for v in rate[::5])}; litres {', '.join(f'{v:.2f}' for v in depth[::5])}")
         assert (np.diff(rate) >= 0).all() and (np.diff(depth) > 0).all()
         assert 1.3 * rate[0] < rate[4] < 1.7 * rate[0] and rate[-1] <= 60 and depth[-1] < 1.02 * 2.2 * scale**3
+
+
+def test_lungs():
+    """the engine breathes by it: faster and deeper after an effort, calm again later, slowly asleep"""
+    e = nce.Engine(sam())
+    lungs = Lungs(e)
+
+    def go(seconds, work):
+        top = low = lungs.litres
+        for _ in range(int(30 * seconds)):
+            e.soul.breathe(1 / 30 / e.rig.beat, work)
+            top, low = max(top, lungs.litres), min(low, lungs.litres)
+            assert abs(e.soul.breath - lungs.air / lungs.quiet) < 1e-6 or lungs.pace[1] > 1000 * lungs.DEEPEST * lungs.quiet
+        return lungs.pace, top, low
+
+    (rate, deep), top, low = go(40, 0.2)
+    assert 10 < rate < 17 and 0.35 < deep < 0.7 and low < 0.02 and 0.3 < top < 0.8, (rate, deep, low, top)
+    (fast, deeper), high, _ = go(40, 0.6)
+    assert fast > 1.3 * rate and deeper > 1.8 * deep and high > 1.6 * top, (fast, deeper, high)
+    (later, _), *_ = go(20, 0.2)
+    assert later > 1.1 * rate  # the debt is paid back
+    lungs.much = 0
+    assert go(8, 0.2)[2] == 0 == lungs.litres
+    lungs.much, lungs.asleep = 1, True
+    (slow, _), *_ = go(300, 0.1)
+    assert abs(slow - 9) < 0.5
+    print(f"    {rate:.0f} breaths a minute of {deep:.1f} l; {fast:.0f} of {deeper:.1f} l after 40 s of work; {slow:.0f} asleep")
+
+
+def test_same_breath_in_both_places():
+    """breathing.py keeps its Breath until NeuralStudio takes the one of breath.py"""
+    from neuralbody import breathing
+
+    b, old = Breath(63, 1.02, 3), breathing.Breath(63, 1.02, 3)
+    for k in range(9000):
+        work = (0.0, 0.9, 0.3)[k // 3000]
+        assert abs(b.step(work, 1 / 30) - old.step(work, 1 / 30)) < 1e-12
+    assert abs(b.litres - 1000 * b.air) < 1e-12 and 0 <= b.air < 1e-3
 
 
 if __name__ == "__main__":

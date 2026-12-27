@@ -6,11 +6,12 @@
     body.values                                 {"blood", "sweat", "wet", "cold"}, one number for every point
     body.wet(where, how_much)                   water from outside
 
-Each part also works alone: muscles.Muscles, breathing.Chest and Breath, circulation.Circulation, tissue.Tissue."""
+Each part also works alone: muscles.Muscles, breathing.Chest, breath.Breath, circulation.Circulation, tissue.Tissue."""
 
 import numpy as np
 
-from .breathing import Breath, Chest
+from .breath import Breath
+from .breathing import Chest
 from .circulation import Circulation
 from .layer import APART, USUAL
 from .muscles import Muscles

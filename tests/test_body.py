@@ -2,6 +2,10 @@
 
 import functools
 import json
+import shutil
+import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -87,14 +91,27 @@ def test_quick_enough():
 
 
 def test_list_for_the_browser():
-    """browser.json names what a page can load from here while it runs: every module of Python, and nothing that is not there"""
+    """browser.json names what a page loads from here while it runs. All of it is there, and its Python runs alone: with NumPy, but without SciPy,
+    the engine and the other modules of this package"""
     root = Path(__file__).resolve().parents[1]
     d = json.loads((root / "browser.json").read_text(encoding="utf-8"))
-    for name, p in d["python"].items():
-        there = {f.name for f in (root / p["at"]).glob("*.py")} - {"demo.py", "__main__.py"}
-        assert there == set(p["files"]), f"{name}: {there ^ set(p['files'])}"
     for f in (*d.get("modules", {}).values(), *(f for v in d.get("files", {}).values() for f in v)):
         assert (root / f).is_file(), f
+    for name, p in d["python"].items():
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / name).mkdir()
+            for f in p["files"]:
+                shutil.copy(root / p["at"] / f, Path(folder) / name)
+            names = [name if f == "__init__.py" else f"{name}.{Path(f).stem}" for f in p["files"]]
+            code = f"""
+import importlib, sys
+sys.path.insert(0, {folder!r})
+sys.modules.update(dict.fromkeys(("scipy", "nce", "mujoco")))  # None: an import of it fails
+for n in {names!r}:
+    assert importlib.import_module(n).__file__.startswith({folder!r}), n
+"""
+            done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+            assert done.returncode == 0, done.stderr
 
 
 if __name__ == "__main__":

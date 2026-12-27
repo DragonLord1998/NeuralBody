@@ -1,6 +1,6 @@
 """Breathing: ribs that turn on their own axes, a diaphragm, a belly, and lungs that hold exactly the air that went in.
 
-Two parts that also work alone: `Chest` knows how the body changes with the air in it, `Breath` decides how fast and deep somebody breathes.
+`Chest` knows how the body changes with the air in it. How fast and deep somebody breathes is in breath.py.
 
     upper ribs   swing up and forward like the handle of a pump
     lower ribs   swing out and up like the handle of a bucket
@@ -219,6 +219,8 @@ def _about(v, axis, a):
     return v * c + np.cross(axis, v) * s + axis * (v @ axis)[:, None] * (1 - c)
 
 
+# The home of this class is breath.py, which needs NumPy only. NeuralStudio still takes it from here and has no breath.py beside it, so it stays until
+# that has changed over; then `from .breath import FULL, Breath` is enough. The test sees to it that both breathe the same.
 class Breath:
     """How somebody breathes, from how hard the muscles work.
 
