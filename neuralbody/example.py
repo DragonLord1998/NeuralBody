@@ -1,4 +1,4 @@
-"""Finds the example characters of the series: in the engine's repo next to this one, or fetched once from there.
+"""Finds the example characters of the series: they come with the engine. An older engine without them: fetched once from its repo.
 
 alex()   Alex, by DragonLord1998 (CC BY 4.0); the head is based on GNM by Google (Apache 2.0)
 sam()    Sam, made from the body data of MakeHuman (CC0)
@@ -9,14 +9,20 @@ import os
 import urllib.request
 from pathlib import Path
 
+import nce
+
 WHERE = "https://raw.githubusercontent.com/DragonLord1998/NeuralCharacterEngine/main/examples/"
 
 
 def find(name):
     own = os.environ.get("NEURAL_EXAMPLES")
-    beside = Path(own) if own else Path(__file__).resolve().parents[2] / "NeuralCharacterEngine" / "examples"
-    if (beside / name).exists():
-        return beside / name
+    if own and (Path(own) / name).exists():
+        return Path(own) / name
+    if hasattr(nce, "example"):
+        return Path(nce.example(name.removesuffix(".glb")))
+    beside = Path(__file__).resolve().parents[2] / "NeuralCharacterEngine" / "examples" / name
+    if beside.exists():
+        return beside
     kept = Path.home() / ".cache" / "neuralbody" / name
     if not kept.exists():
         kept.parent.mkdir(parents=True, exist_ok=True)
