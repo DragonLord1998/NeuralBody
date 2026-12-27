@@ -2,6 +2,7 @@
 
 import functools
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -98,9 +99,12 @@ def test_list_for_the_browser():
     the engine and the other modules of this package"""
     root = Path(__file__).resolve().parents[1]
     d = json.loads((root / "browser.json").read_text(encoding="utf-8"))
-    # This repo goes online before the studio that is built for it. The studio keeps every file under `modules` for a visit without a connection,
-    # so those that only the worker loads stay there until it takes files.worker instead
-    assert d["interface"] == 1 and set(d["files"]["worker"]) - {"js/flesh_worker.js"} <= set(d["modules"].values()) and "flesh" in d["modules"]
+    # `modules` is what a page imports, `files.worker` what its worker loads. Together they are all there is, or a visit without a connection breaks
+    assert d["interface"] == 1 and list(d["modules"]) == ["flesh"]
+    need = [root / d["modules"]["flesh"], root / "js/flesh_worker.js"]
+    for f in need:  # grows while it runs
+        need += [k for k in ((f.parent / n).resolve() for n in re.findall(r"\bfrom '(\./[^']+)'", f.read_text(encoding="utf-8"))) if k not in need]
+    assert {f.relative_to(root).as_posix() for f in need[1:]} == set(d["files"]["worker"])
     for f in (*d.get("modules", {}).values(), *(f for v in d.get("files", {}).values() for f in v)):
         assert (root / f).is_file(), f
     for name, p in d["python"].items():

@@ -8,14 +8,7 @@
     }
   },
   "modules": {
-    "flesh": "js/flesh.js",
-    "skin": "js/skin.js",
-    "colour": "js/colour.js",
-    "water": "js/water.js",
-    "muscles": "js/muscles.js",
-    "pace": "js/pace.js",
-    "tissue": "js/tissue.js",
-    "fast": "js/fast.js"
+    "flesh": "js/flesh.js"
   },
   "files": {
     "flesh": ["flesh/alex.flesh", "flesh/sam.flesh"],
