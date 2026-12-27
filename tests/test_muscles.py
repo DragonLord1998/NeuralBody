@@ -29,7 +29,7 @@ def chain(s):
 
 def test_torques_like_mujoco():
     c = alex()
-    s, m = measure(c), chain(measure(c))
+    m = chain(measure(c))
     d, dice = mujoco.MjData(m), np.random.default_rng(3)
     size, pace, phase = dice.normal(0, 0.5, m.nv), dice.uniform(2, 7, m.nv), dice.uniform(0, 6, m.nv)
 

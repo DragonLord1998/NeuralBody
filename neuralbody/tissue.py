@@ -9,6 +9,7 @@ everything in axes of the skin and in units of what the place gives way under it
 
 The network always goes 60 steps a second, whatever the pictures do. How it is trained: train/train.py"""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ COARSE = 0.036  # metres between the points of the coarse net
 STATIC = 9  # numbers that say what a place is like
 SEEN = 21  # numbers that say how it moves
 WEIGHTS = Path(__file__).with_name("tissue.npz")
+MANY = 8  # steps for one picture at most
 MOST = 0.06  # metres; nothing goes farther than this
 
 
@@ -139,7 +141,6 @@ class Tissue:
         self.u = [np.zeros((self.net.n, 3), np.float32)] * 3
         self.f = [np.zeros((self.net.n, 3), np.float32)] * 3
         self.was, self.wait, self.last = [], 0.0, None
-        self.steady = False
 
     def tense(self, times):
         firmer = self.hold * times
@@ -191,18 +192,39 @@ class Tissue:
         x0, R0 = self.last
         before = self.past  # the picture before the last, for a round curve through three pictures
         self.wait += dt
-        many = min(int(self.wait / STEP + 1e-6), 8)
+        many, slow = int(self.wait / STEP + 1e-6), 1.0
+        if many > MANY:  # too long a pause: fewer steps for the same way, so they count as slower
+            many, slow, self.wait = MANY, (MANY * STEP / dt) ** 2, MANY * STEP
         for k in range(many):
-            t = 1 - (self.wait - (k + 1) * STEP) / dt  # 0: last picture, 1: this one
+            t = 1 - (self.wait - (k + 1) * STEP) / (dt if slow == 1 else MANY * STEP)  # 0: last picture, 1: this one
             t = min(max(t, 0.0), 1.0)
             at = x0 + t * (x - x0) + 0.5 * t * (t - 1) * (x - 2 * x0 + before)
             turn = R0 + t * (R - R0)
-            a = (at - 2 * self.was[0] + self.was[1]) / STEP**2
+            a = (at - 2 * self.was[0] + self.was[1]) * (slow / STEP**2)
             self.was = [at, self.was[0]]
             self.advance(self.anchors.load(turn, a))
-        self.wait = max(self.wait - many * STEP, 0.0) if many < 8 else 0.0
+        self.wait = max(self.wait - many * STEP, 0.0)
         self.last, self.past = (x, R), x0
         return self.out()
+
+    def save(self, path):
+        """everything js/tissue.js needs for this character, in one file: a line of JSON, then the numbers"""
+        n, w = self.net, self.w
+        a = dict(a=self.a, b=self.b, c=self.c, size=self.size, known=self.known, still=self.still, frame=self.frame, hold=self.anchors.hold)
+        a |= dict(x=self.layer.file_points, rest=self.layer.frame, one=self.layer.shape.one)
+        a |= {f"w_{k}": w[k] for k in ("seen", "far1", "far1_start", "far2", "far2_start", "near", "near_start", "out")}
+        for k, m in dict(near=n.near, far=n.far, up=n.up, down=n.down, bones=self.anchors.w, lay=self.lay).items():
+            a |= {f"{k}_at": m.indptr, f"{k}_of": m.indices, f"{k}_by": m.data}
+        head, parts, at = {}, [], 0
+        for k, v in a.items():
+            v = np.asarray(v)
+            v = v.astype("<f4" if v.dtype.kind == "f" else "<i4")
+            head[k] = [v.dtype.kind, at, v.size, *v.shape]
+            parts.append(v.tobytes())
+            at += v.nbytes
+        line = json.dumps(dict(neural_tissue=1, arrays=head)).encode()
+        line += b" " * (-(len(line) + 1) % 4) + b"\n"
+        Path(path).write_bytes(line + b"".join(parts))
 
     def out(self):
         self.moved = (self.frame @ self.u[0][:, :, None])[:, :, 0]

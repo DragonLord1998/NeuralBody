@@ -119,10 +119,8 @@ class Flesh:
         self.ed = X[e[:, 1]] - X[e[:, 0]]
         self.el = np.linalg.norm(self.ed, axis=1)
         self.ek = np.sqrt(3) / 2 * SKIN * (0.5 + 0.5 * firmer[e].mean(1)) * np.ones(len(e))
-        self.E = sp.csr_matrix(
-            (np.r_[-np.ones(len(e)), np.ones(len(e))], (np.r_[np.arange(len(e))].repeat(1).tolist() * 2, np.r_[e[:, 0], e[:, 1]])),
-            (len(e), self.free),
-        )
+        one, many = np.ones(len(e)), len(e)
+        self.E = sp.csr_matrix((np.r_[-one, one], (np.tile(np.arange(many), 2), np.r_[e[:, 0], e[:, 1]])), (many, self.free))
         self.Et = self.E.T.tocsr()
         self.stiff = self.stiffness(T, grad)
         w = 9 / (4 * H * H)
@@ -146,7 +144,7 @@ class Flesh:
         on = (i < n3) & (j < n3)
         K = sp.csr_matrix((K.ravel()[on], (i[on], j[on])), (n3, n3))
         d = self.ed / self.el[:, None]
-        k = (self.ek / 1.0)[:, None, None] * d[:, :, None] * d[:, None, :]
+        k = self.ek[:, None, None] * d[:, :, None] * d[:, None, :]
         rows, cols, vals = [], [], []
         for a in range(2):
             for b in range(2):
@@ -167,8 +165,8 @@ class Flesh:
         d = self.ed + self.E @ u
         long = np.linalg.norm(d, axis=1)
         s = long / self.el - 1
-        pull = self.ek * self.el * s * (1 + 2 * (s / 0.2) ** 2) / long  # N per metre of the edge; along it
-        return f + self.Et @ (d * pull[:, None] / 1.0) + self.tie[:, None] * u
+        pull = self.ek * self.el * s * (1 + 2 * (s / 0.2) ** 2) / long
+        return f + self.Et @ (d * pull[:, None]) + self.tie[:, None] * u
 
     def place(self, turns, places):
         """where the nodes would be on stiff flesh, and how each is turned (from the file into the room)"""
@@ -266,14 +264,21 @@ def play(character, motion, flesh, every=2):
 class Smooth:
     """a movement with round curves between its pictures. Straight lines between them would hit the flesh 60 times a second"""
 
-    def __init__(self, motion):
+    def __init__(self, motion, still=None):
+        """still: (from, to) in seconds: the movement stops there within a quarter of a second, waits, and goes on"""
+        self.clock = lambda t: t
+        if still:
+            grid = np.arange(0, motion.seconds + 1, 1e-3)
+            go = 1 - np.clip((grid - still[0]) / 0.25, 0, 1) + np.clip((grid - still[1]) / 0.25, 0, 1)
+            run = np.cumsum(go * go * (3 - 2 * go)) * 1e-3
+            self.clock = lambda t: float(np.interp(t, grid, run))
         t, q = np.arange(len(motion.hips)) / motion.fps, np.array(motion.turns, float)
         for k in range(1, len(q)):  # q and -q are the same turn: take the nearer one
             q[k] *= np.where((q[k] * q[k - 1]).sum(-1, keepdims=True) < 0, -1, 1)
         self.q, self.h, self.bones, self.seconds, self.end = CubicSpline(t, q), CubicSpline(t, motion.hips), motion.bones, motion.seconds, t[-1]
 
     def on(self, c, t):
-        t = min(max(t, 0.0), self.end)
+        t = min(max(self.clock(t), 0.0), self.end)
         q = self.q(t)
         return spread(c, dict(zip(self.bones, matrices(q / np.linalg.norm(q, axis=-1, keepdims=True))))), self.h(t) * c.tall
 
@@ -285,13 +290,15 @@ def pose(c, motion, t):
 
 # ---- the clips ----
 BODIES = dict(alex=(1.0, 1.0), heavy=(1.09, 1.25), small=(0.94, 1.08))  # height and girth against the example character
-# name: body, movement, its settings, seconds; the last ones are never seen in training
+# name: body, movement, its settings, seconds; the tests are never seen in training
 CLIPS = dict(
     jumps=("alex", "jumps", {}, 3.5), mixed_0=("heavy", "shaken", dict(seed=0), 4.0), run=("alex", "run", {}, 3.5), squats=("heavy", "squats", dict(pace=0.7), 3.0),
     mixed_1=("alex", "shaken", dict(seed=1, strong=1.3), 4.0), jumps_heavy=("heavy", "jumps", dict(pace=1.9, height=0.06), 3.5),
     twists=("alex", "twists", dict(pace=0.9), 3.0), walk=("heavy", "walk", {}, 3.5), mixed_2=("alex", "shaken", dict(seed=2, strong=1.6), 4.0),
-    curls=("alex", "curls", dict(pace=0.8), 2.5), mixed_3=("heavy", "shaken", dict(seed=3, strong=1.5), 4.0), bends=("heavy", "bends", dict(pace=0.6), 3.0),
+    curls=("alex", "curls", dict(pace=0.8), 2.5), mixed_3=("heavy", "shaken", dict(seed=3), 4.0), bends=("heavy", "bends", dict(pace=0.6), 3.0),
     test_jacks=("alex", "jacks", {}, 3.5), test_run=("heavy", "run", dict(pace=1.15), 3.5), test_mixed=("small", "shaken", dict(seed=100, strong=1.3), 4.0),
+    stop_0=("alex", "shaken", dict(seed=5, strong=1.5, still=(1.0, 2.3)), 3.2),
+    stop_1=("heavy", "jumps", dict(pace=1.7, still=(1.35, 2.7)), 3.0),
 )  # fmt: skip
 
 
@@ -306,7 +313,9 @@ def scene(alex, name):
         firmer *= np.exp(dice.uniform(-0.5, 0.7) * layer.region[k])
     if name in ("test_jacks", "jumps"):
         firmer[:] = 1
-    return c, layer, Smooth(movements.ALL[move](c, seconds, **settings)), firmer
+    settings = dict(settings)
+    still = settings.pop("still", None)
+    return c, layer, Smooth(movements.ALL[move](c, seconds, **settings), still), firmer
 
 
 def main():

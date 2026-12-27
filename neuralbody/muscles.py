@@ -272,6 +272,8 @@ class Muscles:
         for j, v in effort.items():
             if v > 0.02 and (j in JOINTS):
                 rows = self.way_joint == JOINTS.index(j)
+                if not rows.any():
+                    continue
                 part = np.abs(A[rows] / size[rows, None]).max(0)
                 out = np.maximum(out, 0.45 * min(float(v), 1.0) * ramp(part, 0.02, 0.15))
         return out
