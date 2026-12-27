@@ -1,7 +1,6 @@
 // The side of the page, without a browser: is the flesh calm while somebody stands, does it swing when they are shaken, does the breath show, is a
 // wrong pair noticed? tests/test_flesh.py calls it with a folder it has filled: <who>.json (names, how it stands), <who>.mesh, <who>.flesh, moves.bin
 import { readFileSync, writeFileSync } from 'node:fs';
-import { loadavg } from 'node:os';
 import { Worker as Thread } from 'node:worker_threads';
 import { resolveObjectURL } from 'node:buffer';
 import { createFlesh } from '../js/flesh.js';
@@ -174,20 +173,22 @@ const moves = new Float32Array(cut('moves.bin'));
 const size = alex.stand.length;
 const skin = new Skin(alex.file, alex.mesh);
 skin.tissue.soften(1.6);
-const costs = [];
-const busy = () => (process.threadCpuUsage ?? process.cpuUsage).call(process).user / 1000; // others may use this computer too
-const got = [];
-for (let k = 0; k < moves.length; k += size) {
-  const began = busy();
-  const { offset } = skin.step(moves.subarray(k, k + size), 1 / 30, 0.4);
-  costs.push(busy() - began);
-  got.push(offset);
-}
-writeFileSync(`${folder}/offsets.bin`, Buffer.concat(got.map((v) => Buffer.from(v.buffer))));
-costs.sort((a, b) => a - b);
-const usual = costs[costs.length >> 1];
-const room = loadavg()[0] < 3 ? 14 : 28; // a processor that has other work, too, needs twice the time
-check(`a moment costs at most ${room} ms`, usual < room, `${usual.toFixed(1)} ms`);
+const busy = () => (process.threadCpuUsage ?? process.cpuUsage).call(process).user / 1000;
+// the same three times over, and the quickest counts: other programs that run beside it make it slower, never quicker
+const usual = [0, 1, 2].map(() => {
+  skin.clear();
+  const costs = [];
+  const got = [];
+  for (let k = 0; k < moves.length; k += size) {
+    const began = busy();
+    const { offset } = skin.step(moves.subarray(k, k + size), 1 / 30, 0.4);
+    costs.push(busy() - began);
+    got.push(offset);
+  }
+  writeFileSync(`${folder}/offsets.bin`, Buffer.concat(got.map((v) => Buffer.from(v.buffer))));
+  return costs.sort((a, b) => a - b)[costs.length >> 1];
+});
+check('a moment costs at most 14 ms', Math.min(...usual) < 14, `${usual.map((v) => v.toFixed(1)).join(', ')} ms in three runs`);
 
 // flesh.js with its worker; Node has workers of another kind, so they get what a browser gives
 globalThis.Worker = class {
