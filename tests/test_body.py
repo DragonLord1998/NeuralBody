@@ -93,12 +93,11 @@ def test_quick_enough():
 def test_list_for_the_browser():
     """browser.json names what a page loads from here while it runs. All of it is there, and its Python runs alone: with NumPy, but without SciPy,
     the engine and the other modules of this package"""
-    # This repo goes online before the studio that is built for it, so what the older studio takes stays until it has changed over: Breath from
-    # breathing.py, which needs SciPy, until it has Life; and the soft tissue step by step until it has createFlesh
-    until = ("breathing.py", "shape.py")
     root = Path(__file__).resolve().parents[1]
     d = json.loads((root / "browser.json").read_text(encoding="utf-8"))
-    assert d["interface"] == 1 and set(until) <= set(d["python"]["neuralbody"]["files"]) and {"tissue", "skin", "flesh"} <= set(d["modules"])
+    # This repo goes online before the studio that is built for it. The studio keeps every file under `modules` for a visit without a connection,
+    # so those that only the worker loads stay there until it takes files.worker instead
+    assert d["interface"] == 1 and set(d["files"]["worker"]) - {"js/flesh_worker.js"} <= set(d["modules"].values()) and "flesh" in d["modules"]
     for f in (*d.get("modules", {}).values(), *(f for v in d.get("files", {}).values() for f in v)):
         assert (root / f).is_file(), f
     for name, p in d["python"].items():
@@ -106,7 +105,7 @@ def test_list_for_the_browser():
             (Path(folder) / name).mkdir()
             for f in p["files"]:
                 shutil.copy(root / p["at"] / f, Path(folder) / name)
-            names = [name if f == "__init__.py" else f"{name}.{Path(f).stem}" for f in p["files"] if f not in until]
+            names = [name if f == "__init__.py" else f"{name}.{Path(f).stem}" for f in p["files"]]
             code = f"""
 import importlib, sys
 sys.path.insert(0, {folder!r})
@@ -116,9 +115,6 @@ for n in {names!r}:
 """
             done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
             assert done.returncode == 0, done.stderr
-            old = f"import sys; sys.path.insert(0, {folder!r}); from neuralbody.breathing import Breath; import neuralbody; print(neuralbody.__file__, Breath(60))"
-            done = subprocess.run([sys.executable, "-c", old], capture_output=True, text=True)
-            assert done.returncode == 0 and done.stdout.startswith(folder), done.stderr
 
 
 if __name__ == "__main__":
