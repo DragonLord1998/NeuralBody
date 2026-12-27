@@ -39,6 +39,9 @@ export class Water {
     this.high = new Float32Array(n); // how high every point is
     this.more = new Float32Array(n);
     this.part = new Float32Array(faces.length); // see `leads`
+    this.gives = Float32Array.from({ length: faces.length }); // skin of a point for each m2 of the neighbour
+    for (let o = 0; o < n; o++) for (let k = this.at[o]; k < this.at[o + 1]; k++) this.gives[k] = this.area[o] / this.area[this.of[k]];
+    this.turn = 0;
     this.ways = new Uint8Array(n); // RUNS, DRIPS, or 0 as long as nobody has looked
     ((this.hits = new Uint32Array(n)), (this.cells = new Uint32Array(n)), (this.deep = new Float32Array(2 * n))); // of one stream
     this.wet = false; // is there any water
@@ -103,12 +106,13 @@ export class Water {
     this.place(bones);
     this.touched.fill(NaN);
     this.looks = LOOKS;
-    this.ways.fill(0);
+    // which way it runs changes only as the body moves: every other point looks anew each time
+    for (let o = (this.turn ^= 1); o < this.n; o += 2) this.ways[o] = 0;
     this.time = (this.time ?? 0) + dt;
     for (const s of streams) this.hit(s, bones, dt);
     for (let k = 0; k < HOPS; k++) {
       yield;
-      this.run();
+      this.run(k === 0);
     }
     for (const s of still) this.cover(s);
     for (const r of rubs) this.rub(r, dt);
@@ -118,6 +122,7 @@ export class Water {
   hit({ from, to, radius: [r0, r1], flow, warmth = LIKES }, bones, dt) {
     const { n, x, film, touched, faces, hits, deep, cells } = this;
     const { rides } = this.d;
+    const [fx, fy, fz] = from;
     const way = to.map((v, k) => v - from[k]);
     const long = Math.hypot(...way) || 1e-9;
     const [ux, uy, uz] = way.map((v) => v / long);
@@ -129,7 +134,10 @@ export class Water {
     const first = new Float32Array(wide * wide).fill(Infinity);
     let many = 0;
     for (let o = 0; o < n; o++) {
-      const [px, py, pz] = [x[3 * o] - from[0], x[3 * o + 1] - from[1], x[3 * o + 2] - from[2]];
+      const i = 3 * o;
+      const px = x[i] - fx;
+      const py = x[i + 1] - fy;
+      const pz = x[i + 2] - fz;
       const t = px * ux + py * uy + pz * uz;
       if (t < 0 || t > long) continue;
       const a = px * ax + py * ay + pz * az;
@@ -137,9 +145,14 @@ export class Water {
       const r = r0 + ((r1 - r0) * t) / long;
       if (a * a + b * b > r * r) continue;
       // skin that looks away from the stream is not hit, and less water comes to skin that it only grazes
-      const [m, i] = [12 * rides[o], 3 * o];
-      const turned = (k) => bones[m + 4 * k] * faces[i] + bones[m + 4 * k + 1] * faces[i + 1] + bones[m + 4 * k + 2] * faces[i + 2];
-      const meets = -(ux * turned(0) + uy * turned(1) + uz * turned(2));
+      const m = 12 * rides[o];
+      const p = faces[i];
+      const q = faces[i + 1];
+      const s = faces[i + 2];
+      const nx = bones[m] * p + bones[m + 1] * q + bones[m + 2] * s;
+      const ny = bones[m + 4] * p + bones[m + 5] * q + bones[m + 6] * s;
+      const nz = bones[m + 8] * p + bones[m + 9] * q + bones[m + 10] * s;
+      const meets = -(ux * nx + uy * ny + uz * nz);
       if (meets < 0.02) continue;
       const cell = Math.floor((a + most) / CELL) * wide + Math.floor((b + most) / CELL);
       first[cell] = Math.min(first[cell], t);
@@ -165,7 +178,8 @@ export class Water {
   }
 
   // what does not cling goes to those round it that lie lower, most to the lowest; where there are none, it drips
-  run() {
+  // tells: whether it brings its warmth along, too; once in a step is enough
+  run(tells = true) {
     const { n, film, area, at, of, more, part, ways, warm, touched } = this;
     more.fill(0);
     for (let o = 0; o < n; o++) {
@@ -182,10 +196,11 @@ export class Water {
         continue;
       }
       for (let k = at[o], end = at[o + 1]; k < end; k++) {
-        if (!part[k]) continue;
+        const much = part[k];
+        if (much === 0) continue;
         const to = of[k];
-        more[to] += over * part[k];
-        if (touched[to] !== touched[to]) touched[to] = brings;
+        more[to] += over * much;
+        if (tells && touched[to] !== touched[to]) touched[to] = brings;
       }
     }
     for (let o = 0; o < n; o++) film[o] += more[o];
@@ -193,8 +208,10 @@ export class Water {
 
   // which part of the water goes to each of the points round one, in g/m2 there for each one here
   leads(o) {
-    const { high, area, at, of, part } = this;
-    const [from, end, y] = [at[o], at[o + 1], high[o]];
+    const { high, at, of, part, gives } = this;
+    const from = at[o];
+    const end = at[o + 1];
+    const y = high[o];
     let down = 0;
     for (let k = from; k < end; k++) {
       const deep = y - high[of[k]];
@@ -202,7 +219,7 @@ export class Water {
       down += part[k];
     }
     if (down < 1e-10) return DRIPS;
-    for (let k = from; k < end; k++) part[k] *= area[o] / (down * area[of[k]]);
+    for (let k = from; k < end; k++) part[k] *= gives[k] / down;
     return RUNS;
   }
 

@@ -1,14 +1,13 @@
 // The skin of one character (skin.js), worked out beside the page: a moment takes several milliseconds, and the page has to draw meanwhile.
-// In:   { t: 'start', from, mesh, names, softness, bears, springs }, { t: 'soften', softness, springs },
+// In:   { t: 'start', from, mesh, names, softness, bears, springs }, { t: 'soften', softness },
 //       { t: 'flex', muscles }, { t: 'press', at, size, kpa },
 //       { t: 'moment', run, time, bones, air, values, water, effort, rests, helps, offset, normals }, the last two to be used again
 // Out:  { t: 'here' }, { t: 'ready', names }, { t: 'none', text }, { t: 'skin', run, time, offset, normals, values, ms, springs, muscles }
+import { Pace } from './pace.js';
 import { Skin } from './skin.js';
 import { load } from './tissue.js';
 import { Water } from './water.js';
 
-const SLOW = 18; // milliseconds for a moment, of the 33 there are; above that the muscles are left out, and if that is not enough, the network
-const SEEN = 60; // moments that are looked at for this, twice in a row: a page that is still loading makes everything slow for a while
 const SELDOM = 0.095; // seconds
 let skin = null;
 let order = null; // where the page has each bone of the file, if it said so
@@ -22,8 +21,8 @@ let flows = null; // what is said about water: { streams, still, rubs }
 let water = null; // on the skin, as soon as there is any
 let work = null; // what is still to be done of its last step
 let wetter = false; // has it changed since the colours were worked out
-let costs = [];
-let slow = 0; // how often in a row they were too many
+let wanted = null; // { muscles, network }: whether the page wants them, and the file has them
+let pace = null; // which of them the device has time for
 
 async function start({ from, mesh: as, names, softness, bears, springs, muscles }) {
   const made = new Skin(await load(from), (mesh = as));
@@ -35,10 +34,20 @@ async function start({ from, mesh: as, names, softness, bears, springs, muscles 
   bones = new Float32Array(12 * made.names.length);
   made.tissue.bears = bears;
   made.tissue.soften(softness);
-  if (springs) made.tissue.tense(1, false);
-  if (!muscles) made.flexes = made.much = 0;
+  wanted = { muscles: muscles && Boolean(made.muscles), network: !springs && made.tissue.able };
+  if (!wanted.network) made.tissue.tense(1, false);
+  if (!wanted.muscles) made.flexes = made.much = 0;
+  pace = new Pace(leaves());
   skin = made;
   postMessage({ t: 'ready', names: made.names });
+}
+
+// what may be left out, the first one first
+const leaves = () => ['muscles', 'network'].filter((k) => wanted[k]);
+
+function share() {
+  skin.flexes = wanted.muscles && pace.has('muscles');
+  skin.tissue.lean(wanted.network && pace.has('network'));
 }
 
 // colour, sweat and water change slowly: ten times a second is enough, unless something presses
@@ -77,14 +86,7 @@ function moment(m) {
   last = m.time;
   const back = [offset, normals, ...Object.values(values || {})].map((v) => v.buffer);
   postMessage({ t: 'skin', run, time: m.time, offset, normals, values, ms, springs: !tissue.network, muscles: Boolean(skin.flexes) }, back);
-  costs.push(ms);
-  if (costs.length < SEEN) return;
-  slow = costs.sort((a, b) => a - b)[SEEN >> 1] > SLOW ? slow + 1 : 0;
-  costs = [];
-  if (slow < 2) return;
-  slow = 0;
-  if (skin.flexes) skin.flexes = false;
-  else if (tissue.network) tissue.tense(1, false);
+  if (pace.took(ms)) share();
 }
 
 globalThis.onmessage = ({ data: m }) => {
@@ -92,9 +94,9 @@ globalThis.onmessage = ({ data: m }) => {
   if (!skin) return;
   if (m.t === 'moment') return moment(m);
   if (m.t === 'press') return skin.colour?.press(m);
-  costs = [];
-  if (m.t === 'flex') return void (skin.flexes = m.muscles && Boolean(skin.muscles));
-  skin.tissue.soften(m.softness);
-  skin.tissue.tense(1, !m.springs);
+  if (m.t === 'soften') return skin.tissue.soften(m.softness);
+  wanted.muscles = m.muscles && Boolean(skin.muscles);
+  pace.begin(leaves(), m.muscles);
+  share();
 };
 postMessage({ t: 'here' });

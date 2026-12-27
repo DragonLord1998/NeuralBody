@@ -160,5 +160,18 @@ for (const [who, names] of Object.entries(said.who)) {
     off(a.offset, b.offset) < 1e-6 && off(a.normals, b.normals) < 0.02 && off(with_, b.offset) > 0.002,
     `${(1000 * off(with_, b.offset)).toFixed(1)} mm with them`,
   );
+  // and they go and come softly: a slow device switches them off by itself, in the middle of a movement
+  skin.flexes = true;
+  skin.clear();
+  for (let k = 0; k < 60; k++) skin.step(bones, 1 / 30);
+  let past = skin.step(bones, 1 / 30).offset;
+  let jerk = 0;
+  for (let k = 0; k < 120; k++) {
+    skin.flexes = k > 60;
+    const now = skin.step(bones, 1 / 30).offset;
+    jerk = Math.max(jerk, off(now, past));
+    past = now;
+  }
+  check(`${who}: they go and come softly`, jerk < 5e-4 && off(past, with_) < 5e-4, `${(1000 * jerk).toFixed(2)} mm between two moments at most`);
 }
 process.exit(wrong ? 1 : 0);

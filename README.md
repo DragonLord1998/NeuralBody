@@ -61,7 +61,7 @@ flesh.softness = 1.5;                     // 1 as this body is, 2 twice as soft,
 flesh.muscles = false;                    // they show unless you say so
 ```
 
-`offset` is added to the points of the file before the bones move them. The work is done in a worker of its own, also when the page has another address than this repo. Between two moments the skin is blended, so ask for a time a little more than one moment back. A device that is too slow leaves the muscles out, and if that is not enough, the network too: then it goes on with the springs alone (`flesh.springs`). The other options are described at the top of [js/flesh.js](js/flesh.js): bones in another order (`names`), and a limit for bones that jump (`bears`).
+`offset` is added to the points of the file before the bones move them. The work is done in a worker of its own, also when the page has another address than this repo. Between two moments the skin is blended, so ask for a time a little more than one moment back. A device that is too slow leaves the muscles out, and if that is not enough, the network too: then it goes on with the springs alone (`flesh.springs`). [When there is time again](#a-whole-moment-on-a-page) both come back. The other options are described at the top of [js/flesh.js](js/flesh.js): bones in another order (`names`), and a limit for bones that jump (`bears`).
 
 The file belongs to one character as it is. It holds a sum of the points, and `createFlesh` says so when the two do not fit. After a change to the character it has to be made again. Without a worker, `js/skin.js` does the same step by step, and `js/tissue.js` the soft tissue alone. None of it needs anything installed; the costly loops are WebAssembly, put together in `js/fast.js`.
 
@@ -110,7 +110,7 @@ Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it
 
 ## Measured
 
-On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex, who has another build and another skeleton. `python tests/test_....py` prints these figures, `pytest tests` works too.
+On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex, who has another build and another skeleton. `python tests/test_....py` prints these figures, `python tests/test_tissue.py browser` only those of tests with that name; `pytest tests` works too. On the laptop below `test_tissue.py` takes 8 to 10 minutes, 3 to 5 of them for `unseen`, the page 4 to 9, the others 1 to 3, depending on what else runs. What needs node says `skip` where there is none.
 
 | What | Result |
 | --- | --- |
@@ -132,11 +132,12 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Volume of the whole body while soft parts swing (jumping) | within 0.8 % on Alex, 0.5 % on the heavier Sam |
 | Skin that turns over in a jump | at most 6 of 42,447 faces on Alex, none on the heavier Sam; 71 and 2 if the skin is not evened out |
 | Standing still | the chest hangs 16 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
+| Springs alone, against the network, standing | hang at the same place: up to 1.3 mm apart on Alex, 0.2 mm on Sam; blending from one to the other moves the skin by less than 0.1 mm a moment |
 | Python and browser version | the same to 0.01 mm; with the breath, from a prepared file, to 0.1 mm |
 | Muscles on a page against Python: standing, squats, jumps, arms up, walking, sitting, lying | the skin within 0.1 mm at the very same moment, the tension within 0.1 % |
 | Skin that turns over above flesh and muscles on a page | at most 15 of 42,605 faces on Alex, 0.02 % of the skin; none on Sam |
-| Water on a page, under a shower | a step every tenth of a second at most: 13 ms of the processor on Alex, spread over four moments, up to 5 ms in one of them; nothing while nobody is wet |
-| After a cut | the worker needs about 0.1 s until the flesh hangs still; the page shows the old skin meanwhile, and no picture is late |
+| Water on a page, under a shower | a step every tenth of a second at most: 8 ms of the processor on Alex, 5 on Sam, spread over four moments, up to 3 ms in one of them; nothing while nobody is wet |
+| After a cut | the worker needs about 0.07 s until the flesh hangs still; the page shows the old skin meanwhile, and no picture is late |
 | A web page in Chromium on the laptop below, with `createFlesh` and nothing drawn, while other work ran beside it | 60 pictures a second, 1 ms each on the page, ready after 0.6 s; the worker is timed [below](#a-whole-moment-on-a-page) |
 
 **Soft tissue against the slow simulation.** Two movements the network did not learn from: jumping jacks, which are in no training clip, and running, quicker than in any of them. The error is the distance to the simulation as part of the movement of the soft skin (both root mean square; the skin moves by 3 to 4 mm on Sam and 18 to 20 mm on Alex). The simulation knows only the left half of a body. For the right side the whole body does the movement as in a mirror. The first number is the left side, the second the right one.
@@ -147,8 +148,10 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Heavier Sam, running | 37 and 38 % | 24 and 26 % |
 | Alex, jumping jacks | 43 and 43 % | 22 and 26 % |
 | Alex, running | 47 and 47 % | 23 and 26 % |
-| Sam, jumping jacks, points 20 mm apart | 46 and 45 % | 37 and 33 % |
-| Alex, jumping jacks, points 20 mm apart | 46 and 46 % | 24 and 28 % |
+| Sam, jumping jacks, points 20 mm apart, as on a page | 43 and 40 % | 37 and 33 % |
+| Alex, jumping jacks, points 20 mm apart, as on a page | 35 and 41 % | 24 and 28 % |
+
+The springs alone hang where the network lets them hang. That is worked out, not learned: `follow` in `tissue.py` lets the network come to rest in six positions and pulls the springs so that they rest there too. With points 20 mm apart it brings them nearer to the simulation, from 46 and 45 % on Sam and 46 and 46 % on Alex to what the table says. The rows with points 11 mm apart were measured before that.
 
 The widths over which the skin is evened out (20 mm where flesh is firm, 50 mm where it hangs) were chosen on these same clips, and on the walk and the jump below; the network itself has not seen them.
 
@@ -208,7 +211,9 @@ In Chromium, one plain run of eight seconds of jumps on Alex, by the clock:
 | Without muscles | 11.1, 13.8 |
 | With muscles and a shower | 17.6, 42.5; the muscles switched themselves off |
 
-The tests ask for 14 ms in the second row of the first table. By the clock a laptop as busy as this one does not keep to that. What somebody sees then is skin that comes a moment later; pictures do not wait for it. When half of all moments take more than 18 ms for four seconds, the muscles go, and after four more the network. They do not come back by themselves; `flesh.muscles = true` brings the muscles back.
+The tests ask for 14 ms in the second row of the first table. By the clock a laptop as busy as this one does not keep to that. What somebody sees then is skin that comes a moment later; pictures do not wait for it.
+
+**When there is too little time** (`js/pace.js`): if the middle one of thirty moments takes more than 18 ms four times in a row, about four seconds, the muscles are left out, and if that is not enough, the network. The first four seconds do not count, as a page that is still loading makes everything slow. Both come back when there has been time for them for ten seconds, and each time that was wrong it takes twice as long until the next try. Whatever goes or comes is blended over a second or more. `flesh.muscles` and `flesh.springs` say how it is just now; `flesh.muscles = true` tries everything again at once.
 
 ## Training
 
@@ -236,7 +241,7 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 - Turning the forearm, moving the shoulder blade, fingers and face have no muscles.
 - Values are worked out for all points, also below painted clothes. Clothes do not keep heat or soak up sweat.
 - The breath is drawn on the skin of the trunk only; the spine does not stretch.
-- On a page, tensed muscles do not make the flesh above them firmer, as they do in Python. The demo page plays back what Python worked out.
+- On a page, tensed muscles do not make the flesh above them firmer, as they do in Python: the next thing worth doing. The demo page plays back what Python worked out.
 - Water on a page wets, warms and cools the skin, not the body: nobody shivers in a cold shower. Every point goes with one bone there, so near a bent joint water may be a centimetre off. Hair does not hold any.
 - The dome of the diaphragm goes farther down in a full breath (40 to 72 mm for 1.5 litres) than most measurements on people.
 

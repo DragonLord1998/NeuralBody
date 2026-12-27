@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Worker as Thread } from 'node:worker_threads';
 import { resolveObjectURL } from 'node:buffer';
 import { createFlesh } from '../js/flesh.js';
+import { Pace } from '../js/pace.js';
 import { Skin } from '../js/skin.js';
 import { load } from '../js/tissue.js';
 import { Water } from '../js/water.js';
@@ -71,6 +72,22 @@ for (const who of ['alex', 'sam']) {
   const calm = springs.still.step < 1e-4 && springs.after.step < 3e-4;
   check('so are the springs alone, for slow devices', calm && !springs.skin.tissue.network, `swing ${mm(springs.hop.most)}`);
 
+  // the network goes and comes back while somebody stands: the skin hangs at the same place, and nothing jerks
+  {
+    const own = new Skin(file, mesh);
+    own.flexes = own.much = 0;
+    let [past, begins, jerk, away] = [null, null, 0, 0];
+    for (let k = 0; k < 240; k++) {
+      if (k === 60 || k === 150) own.tissue.lean(k > 100);
+      const now = own.step(stand, 1 / 30).offset;
+      if (k === 59) begins = now;
+      if (k > 59) ((jerk = Math.max(jerk, most(now, past, own.moving))), (away = Math.max(away, most(now, begins, own.moving))));
+      past = now;
+    }
+    check('without the network it hangs at the same place', away < 0.003, `${mm(away)} at most`);
+    check('and comes there softly', jerk < 2e-4 && own.tissue.much === 1, `${(1000 * jerk).toFixed(2)} mm between two moments at most`);
+  }
+
   // skin that would fold over itself: faces that look the other way after a jump up and a hard landing. A few tiny ones always do, deep in a crease
   const up = (x, f) => {
     const [a, b, c] = [0, 1, 2].map((q) => 3 * mesh.faces[f + q]);
@@ -79,7 +96,13 @@ for (const who of ['alex', 'sam']) {
   };
   const home = Array.from({ length: many }, (_, f) => up(mesh.points, 3 * f));
   const whole = home.reduce((sum, v) => sum + Math.hypot(...v), 0);
-  for (const softness of [1, 2]) {
+  for (const [softness, network] of [
+    [1, true],
+    [2, true],
+    [1, false],
+    [2, false],
+  ]) {
+    skin.tissue.tense(1, network);
     skin.tissue.soften(softness);
     skin.clear();
     let folded = 0;
@@ -91,9 +114,10 @@ for (const who of ['alex', 'sam']) {
       folded = Math.max(folded, bad.length);
       part = Math.max(part, bad.reduce((sum, v) => sum + Math.hypot(...v), 0) / whole); // prettier-ignore
     }
-    const how = softness === 1 ? 'as it is' : 'twice as soft';
+    const how = (softness === 1 ? 'as it is' : 'twice as soft') + (network ? '' : ', springs alone');
     check(`skin does not fold in a jump, ${how}`, part < 1.5e-4, `${folded} of ${many} faces, ${(100 * part).toFixed(4)} % of the skin`);
   }
+  skin.tissue.tense(1, true);
 
   // a foot that is set down 6 cm away within one moment: `bears` holds the leg back
   const quiver = (bears) => {
@@ -218,9 +242,12 @@ for (const who of ['alex', 'sam']) {
   const [hot, cold] = [red(42), red(12)];
   check('legs in a hot bath are wet and flush', hot[0] > 0.9 && hot[1] > 0.15 && hot[2] === 0 && hot[3] === 0 && hot[4] === 0, hot.join(', '));
   check('in cold water they pale and shiver', cold[0] > 0.9 && cold[1] < -0.1 && cold[2] > 0.5, cold.join(', '));
-  const began = process.threadCpuUsage().user;
-  for (let k = 0; k < 20; k++) water.step({ streams: [shower], still: [] }, stand, 0.1);
-  const cost = (process.threadCpuUsage().user - began) / 20000;
+  const times = [0, 1, 2].map(() => {
+    const began = process.threadCpuUsage().user;
+    for (let k = 0; k < 20; k++) water.step({ streams: [shower], still: [] }, stand, 0.1);
+    return (process.threadCpuUsage().user - began) / 20000;
+  });
+  const cost = Math.min(...times); // as below: other programs only make it slower
   check('water costs at most 5 ms, ten times a second', cost < 5, `${cost.toFixed(1)} ms`);
 }
 
@@ -249,7 +276,7 @@ const usual = [0, 1, 2].map(() => {
 check('a moment costs at most 14 ms', Math.min(...usual) < 14, `${usual.map((v) => v.toFixed(1)).join(', ')} ms in three runs`);
 
 // flesh.js with its worker; Node has workers of another kind, so they get what a browser gives
-let slow = false; // workers made from now on believe that every moment takes 40 ms. The others count the time of the processor, not of the clock
+let slow = 0; // workers made from now on believe that so many moments take 40 ms, and then 5. The others count the time of the processor, not of the clock
 globalThis.Worker = class {
   constructor(url) {
     this.ready = (async () => {
@@ -257,7 +284,7 @@ globalThis.Worker = class {
       const text = `import { parentPort } from 'node:worker_threads';
         globalThis.postMessage = (m, t) => parentPort.postMessage(m, t);
         parentPort.on('message', (data) => globalThis.onmessage({ data }));
-        ${slow ? 'let clock = 0; performance.now = () => (clock += 40);' : 'performance.now = () => process.threadCpuUsage().user / 1000;'}
+        ${slow ? `let [clock, k] = [0, 0]; performance.now = () => (clock += k++ < ${2 * slow} ? 40 : 5);` : 'performance.now = () => process.threadCpuUsage().user / 1000;'}
         await import('data:text/javascript,' + encodeURIComponent(${JSON.stringify(line)}));`;
       this.thread = new Thread(new URL(`data:text/javascript,${encodeURIComponent(text)}`));
       this.thread.on('message', (data) => this.onmessage({ data }));
@@ -287,6 +314,36 @@ check(
   'no file at all is said, too',
   /none.flesh cannot be loaded/.test(await refused(() => createFlesh({ character: new URL('file:///none.flesh'), ...alex.mesh }))),
 );
+
+// what a device has time for: a model of one that needs so many milliseconds with everything, for as many seconds as there are numbers
+const goes = (need, can = ['muscles', 'network']) => {
+  const pace = new Pace(can);
+  const went = [];
+  need.forEach((ms, second) => {
+    for (let k = 0; k < 30; k++) {
+      const takes = (ms / 2.7) * (pace.has('network') ? 2 : 1) * (pace.has('muscles') ? 1.35 : 1);
+      if (pace.took(k === 7 ? 200 : takes)) went.push([second, pace.out]); // now and then one takes very long
+    }
+  });
+  return went;
+};
+const time = (seconds, ms) => Array(seconds).fill(ms);
+const long = (went) => went.map(([second, out]) => `${out} left out after ${second} s`).join(', ') || 'nothing';
+const cases = [
+  ['a page that loads for four seconds changes nothing', goes([...time(4, 60), ...time(600, 12)]), (w) => w.length === 0],
+  ['nor do three slow seconds later on', goes([...time(60, 12), ...time(3, 60), ...time(60, 12)]), (w) => w.length === 0],
+  ['a tablet that is too slow comes to rest', goes(time(600, 45)), (w) => w.length === 2 && w[1][0] < 20],
+  ['one that has time without muscles only leaves them out', goes(time(600, 20)), (w) => w.length === 1 && w[0][1] === 1],
+  ['after a busy minute all comes back', goes([...time(20, 12), ...time(60, 45), ...time(120, 12)]), (w) => w.length === 4 && w[3][1] === 0 && w[3][0] < 110],
+  ['slow and quick in turns, it comes back less and less often', goes(Array.from({ length: 1800 }, (_, k) => (k % 60 < 30 ? 45 : 10))), (w) => w.length < 24 && w.filter(([s]) => s > 1200).length < 6],
+]; // prettier-ignore
+for (const [what, went, ok] of cases) check(what, ok(went), long(went).slice(0, 160));
+const pushed = new Pace(['muscles', 'network']);
+for (let k = 0; k < 600; k++) pushed.took(40);
+pushed.begin(['network'], false);
+check('muscles switched off by hand do not bring the network back', !pushed.has('network'));
+pushed.begin(['muscles', 'network']);
+check('switched on by hand, all of it is tried again', pushed.has('network') && pushed.has('muscles'));
 
 // a page that has the bones in another order, and one bone more
 const names = ['a sword', ...alex.names.toReversed()];
@@ -366,15 +423,22 @@ check('litres are right, also when somebody breathes less later', (await breathe
 console.warn = warn;
 flesh.end();
 
-slow = true;
-const lame = await createFlesh({ character: bytes('alex'), ...alex.mesh });
+slow = 450; // moments, then it is quick
+const lame = await createFlesh({ character: bytes('sam'), ...people.sam.mesh });
 const kept = [];
-for (let k = 0; k < 245; k++) {
-  if (k % 122 === 0) kept.push([lame.muscles, !lame.springs].map((v) => (v ? 'yes' : 'no')).join(' '));
-  lame.moment({ time: k / 30, bones: alex.stand });
+let [before, jerk, tried] = [null, 0, 0];
+for (let k = 0; k < 1500; k++) {
+  lame.moment({ time: k / 30, bones: people.sam.stand });
   await until(() => lame.idle);
+  const now = lame.at(k / 30).offset;
+  if (before && k > 60) for (let i = 0; i < now.length; i++) jerk = Math.max(jerk, Math.abs(now[i] - before[i]));
+  before = now.slice();
+  const has = [lame.muscles && 'muscles', !lame.springs && 'network'].filter(Boolean).join(' and ') || 'neither';
+  if (has !== kept.at(-1)) (kept.push(has), tried++);
 }
-check('on a slow device first the muscles go, then the network', kept.join(', ') === 'yes yes, no yes, no no', kept.join(', '));
+const [all, less] = ['muscles and network', 'network'];
+check('a slow device leaves out the muscles, then the network; when there is time both come back', kept.join() === [all, less, 'neither', less, all].join(), kept.join(', ')); // prettier-ignore
+check('and nobody sees it who stands there', jerk < 1e-4, `${(1000 * jerk).toFixed(3)} mm between two pictures at most`);
 lame.end();
 console.log(wrong ? `${wrong} wrong` : 'all right');
 process.exit(wrong ? 1 : 0);

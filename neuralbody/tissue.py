@@ -31,6 +31,10 @@ NETWORK = True  # what is used if nobody asks for anything else
 # In between by how far a place gives way under its own weight, from 12 to 30 mm. Firm flesh evened out so widely would move too little
 EVEN, LOOSE, HANGS = 0.020, 0.050, (0.012, 0.030)
 MANY = 8  # steps for one picture at most
+ROUNDS, PART = 20, 0.4  # to find where it hangs still; with a larger part of the way it would shoot past
+# ways to be turned, and how much each counts, for the springs alone to hang as the network does: upright, head down, on both sides, back and belly
+WAYS = ((0, -1, 0), 4), ((0, 1, 0), 1), ((1, 0, 0), 1), ((-1, 0, 0), 1), ((0, 0, 1), 1), ((0, 0, -1), 1)
+KNOWS = 2.0  # g; no pull in these is larger, so in a jump the difference to the network stays as it is there
 SOFTEST = 1.9  # times softer than the table, beyond that `soften` leaves a place as it is; the network was trained up to 1.7
 
 
@@ -106,6 +110,13 @@ def held(u, most, xp=np):
     return u if over.max() <= 0 else xp.where(over > 0, xp.sign(u) * half * (1 + xp.tanh(over / half)), u)
 
 
+def before_held(u, most):
+    """what `held` made this of"""
+    half = 0.5 * most
+    over = np.abs(u) - half
+    return np.where(over > 0, np.sign(u) * half * (1 + np.arctanh(np.clip(over / half, 0, 0.999))), u)
+
+
 class Anchors:
     """where the points would be on stiff flesh, their axes in the room, and what pulls at them there"""
 
@@ -140,23 +151,30 @@ class Tissue:
     bears                 how hard a movement may pull at most, in g; None: as hard as it does. For bones that jump from one picture to the next, as in
                           a rough recording or a hard cut in a game: up to half of it nothing changes, more is held back. Good movements need none,
                           and flesh that is held back moves too little: with 2 g four fifths of the way in a jump, with 8 g all of it
-    network               False: every point is only a spring of its own, as good as springs can be, and quicker; True: the network corrects them
+    settle(load)          where it hangs still under a pull, in g and in the axes of the skin
+    network               False: every point is only a spring of its own, as good as springs can be, and quicker; True: the network corrects them.
+                          Both hang at the same place at rest: the springs alone are pulled a little otherwise, see `follow`
     """
 
     def __init__(self, character, use=USUAL, softer=None, weights=None, network=NETWORK, layer=None, firmer=1.0, apart=APART, bears=None):
         self.bears = bears
         self.layer = layer or Layer(character, use=use, softer=softer, apart=apart)
         self.net = Net(self.layer)
-        weights = (WEIGHTS if network else SPRINGS) if weights is None else weights
+        usual = weights is None
+        weights = (WEIGHTS if network else SPRINGS) if usual else weights
         self.w = {k: v.astype(np.float32) for k, v in (weights if isinstance(weights, dict) else np.load(weights)).items()}
         self.network = network
+        self.firmer = firmer
         self.hold = np.broadcast_to(np.asarray(firmer, float), (self.net.n,)) / self.layer.softer
         self.anchors, self.softness, self.tensed = Anchors(self.layer, self.hold), 1.0, 1.0
         self.frame = self.layer.frame.astype(np.float32)
         gives = G / np.ravel(self.net.static(self.hold)[1]) ** 2
         self.lay = self.layer.spread(EVEN + (LOOSE - EVEN) * ramp(gives, *HANGS))
+        self.other = None  # the pull that the springs alone need, if not simply the pull there is
         self.tense(1.0)
         self.clear()
+        if usual and not network and NETWORK:
+            self.other = self.follow(Tissue(None, layer=self.layer, firmer=firmer))
 
     def clear(self):
         self.u = [np.zeros((self.net.n, 3), np.float32)] * 3
@@ -193,11 +211,50 @@ class Tissue:
         h = np.maximum(np.concatenate((h, (n.near @ h).reshape(len(h), -1), n.up @ c), 1) @ w["near"] + w["near_start"], 0)
         return h @ w["out"]
 
+    def follow(self, t):
+        """How springs alone have to be pulled to hang where t hangs, a Tissue with the network on the same layer: (points x 3 x 4), what has to be
+        added to the pull, for each part of it and for a 1, in the axes of the skin. Nothing is learned here: it is the best fit to where t comes to
+        rest in six ways to be turned"""
+        kept, most = (t.u, t.f), self.net.most
+        pulls, wants = [], []
+        for way, much in WAYS:
+            load = (np.array(way, np.float32) @ self.frame + t.anchors.hold).astype(np.float32)
+            u = t.settle(load)
+            want = (before_held(u, most) - (self.a + self.b) * u) / self.c
+            pulls.append(np.sqrt(much) * np.c_[load, np.ones(len(u))]), wants.append(np.sqrt(much) * (want - load))
+        t.u, t.f = kept
+        A, B = np.stack(pulls, 1), np.stack(wants, 1)
+        less = np.diag([0.1, 0.1, 0.1, 1e-4])  # no more than is needed: six ways say little about a pull of many g
+        more = np.linalg.solve(A.transpose(0, 2, 1) @ A + less, A.transpose(0, 2, 1) @ B).transpose(0, 2, 1)
+        return more.astype(np.float32)
+
+    def settle(self, load):
+        self.f = [load] * 3
+        stiff, most = 1 - self.a - self.b, 0.98 * self.net.most
+        u, part, far = np.clip(self.pulled(load) / stiff, -most, most), PART, np.inf
+        for _ in range(ROUNDS):
+            self.u = [u] * 3
+            self.advance(load)
+            go = part * (self.u[0] - u) / stiff  # so far the spring would go in the end, if nothing round it changed
+            if np.abs(go).max() > far:
+                part, go = part / 2, go / 2
+            far = np.abs(go).max()
+            u = np.clip(u + go, -most, most).astype(np.float32)
+        self.u, self.f = [u] * 3, [load] * 3
+        return u
+
+    def pulled(self, load):
+        """how far a pull moves the springs in one step"""
+        if self.other is None:
+            return self.c * load
+        less = np.minimum(1, KNOWS / np.sqrt((load**2).sum(1, keepdims=True) + 1e-18))
+        return self.c * (load + (self.other[:, :, :3] @ (less * load)[:, :, None])[:, :, 0] + self.other[:, :, 3])
+
     def advance(self, load):
         """one step of 1/60 s; load in g, in the axes of the skin"""
         u, f = self.u, self.f
         f = [load, f[0], f[1]]
-        base = self.a * u[0] + self.b * u[1] + self.c * f[0]
+        base = self.a * u[0] + self.b * u[1] + self.pulled(load)
         new = base
         if self.network:
             z = self.size
@@ -212,12 +269,7 @@ class Tissue:
         if self.last is None or np.abs(x - self.last[0]).max() > 1.2:  # the first picture, or a cut: hang still
             self.clear()
             self.was, self.last = [x, x], (x, R)
-            load = self.anchors.load(R, 0 * x)
-            self.f = [load] * 3
-            self.u = [(load * self.c / (1 - self.a - self.b)).astype(np.float32)] * 3
-            for _ in range(40):
-                self.advance(load)
-                self.u = [self.u[0]] * 3
+            self.settle(self.anchors.load(R, 0 * x))
             self.past = x
             return self.out()
         x0, R0 = self.last
@@ -250,8 +302,11 @@ class Tissue:
         like, own = n.static(self.hold)
         a = dict(like=like, own=own, soft=1 / self.hold, most=n.most[:, 0], x=self.layer.file_points, frame=small(self.frame))
         tunes = ("tune1", "tune1_start", "tune2", "tune2_start")
-        springs = w if not self.network else {k: v.astype(np.float32) for k, v in np.load(SPRINGS).items()}
-        a |= {f"alone_{k}": springs[k] for k in tunes}  # for a device that is too slow for the network
+        alone = Tissue(None, layer=self.layer, firmer=self.firmer, network=False, weights=SPRINGS) if self.network else self
+        a |= {f"alone_{k}": alone.w[k] for k in tunes}  # for a device that is too slow for the network
+        other = alone.follow(self) if self.network else self.other
+        if other is not None:
+            a["other"] = small(other)
         # the closed points in the order in which the file has them first: numbers that hardly jump take less room
         order = np.argsort(s.first)
         a["one"] = np.argsort(order)[s.one]

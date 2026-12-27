@@ -1,6 +1,10 @@
 """The bodies of the tests: Sam, a taller and heavier variant of Sam made by rule, and Alex, a body of another build."""
 
 import functools
+import shutil
+import sys
+import time
+from unittest import SkipTest
 
 import nce
 from neuralbody import example
@@ -32,12 +36,26 @@ def frames(c, motion, fps=60):
         yield turns, c.places(turns, hips)
 
 
-def run(tests):
-    """without pytest: python tests/test_....py"""
-    import time
+def need_node():
+    """node, for the parts in JavaScript"""
+    found = shutil.which("node")
+    if not found:
+        raise SkipTest("no node here")  # pytest knows it, too
+    return found
 
-    for name, test in list(tests.items()):
-        if name.startswith("test_"):
-            t = time.time()
-            test()
+
+def run(tests):
+    """without pytest: python tests/test_....py, or only some of it: python tests/test_....py unseen browser"""
+    names = [k for k in tests if k.startswith("test_") and (not sys.argv[1:] or any(part in k for part in sys.argv[1:]))]
+    if not names:
+        sys.exit(f"no test of this file is called like that: {', '.join(k for k in tests if k.startswith('test_'))}")
+    skipped = 0
+    for name in names:
+        t = time.time()
+        try:
+            tests[name]()
             print(f"ok   {name} ({time.time() - t:.1f} s)", flush=True)
+        except SkipTest as why:
+            skipped += 1
+            print(f"skip {name}: {why}, not tested", flush=True)
+    print(f"{len(names) - skipped} ok, {skipped} skipped")

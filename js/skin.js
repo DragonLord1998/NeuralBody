@@ -8,7 +8,7 @@ import { read, Tissue } from './tissue.js';
 const PIECE = 700; // points of the skin above muscles whose normals are worked out together
 const SEEN = 0.005; // a change of the skin below that needs no new normals, as part of the distance to the next point: at most about half a degree
 const FINE = 0.0002; // metres: points closer than this count as so far apart
-const COMES = 0.4; // seconds in which the muscles come when they are switched on, and go
+const COMES = 1.2; // seconds in which the muscles come when they are switched on, and go
 const CLOSE = 0.0003; // metres: a mesh whose points lie further from those of the file on average is another one
 
 export class Skin {
@@ -161,7 +161,7 @@ export class Skin {
   flex(bones, dt, offset, more) {
     const { muscles, flexes, points, x } = this;
     if (!muscles || (!flexes && !this.much && !this.rises)) return;
-    this.much = Math.min(Math.max(this.much + (flexes ? dt : -dt) / COMES, 0), 1);
+    this.much = Math.min(Math.max(this.much + ((flexes ? 1 : -1) * Math.min(dt, 0.1)) / COMES, 0), 1);
     const lift = muscles.step(bones, dt, more);
     if (this.much < 1) for (let o = 0; o < lift.length; o++) lift[o] *= this.much;
     const { one } = this.d;

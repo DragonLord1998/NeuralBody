@@ -11,7 +11,11 @@ import { fast } from './fast.js';
 const STEP = 1 / 60;
 const G = 9.81;
 const MANY = 8;
-const SOFTEST = 1.9; // as in tissue.py
+const SOFTEST = 1.9; // this one and the next two as in tissue.py
+const ROUNDS = 20;
+const PART = 0.4;
+const KNOWS = 2; // this too
+const FADES = 1.5; // seconds in which the network comes or goes
 
 /** an address, or bytes as they come from a file, packed (gzip) or not -> ArrayBuffer */
 export async function load(from) {
@@ -168,10 +172,18 @@ export class Tissue {
     for (const k of ['a', 'b', 'c', 'hold', 'still']) d[k] ??= table(n * 3);
     d.size ??= table(n);
     this.network = this.able = 'w_out' in d; // without the network every point is a spring of its own
+    // the springs under the network, those that do without it, and the mixture that is used just now
+    this.helped = { a: d.a, b: d.b, c: d.c };
+    this.alone = d.like ? { a: table(n * 3), b: table(n * 3), c: table(n * 3) } : this.helped;
+    this.a = table(n * 3);
+    this.b = table(n * 3);
+    this.drive = table(n * 3);
+    this.share = this.much = this.able ? 1 : 0; // how much the network has to say: it fades, or the skin would jerk
     if (this.able) this.connect(quick, table);
     this.bears = 0; // how hard a movement may pull at most, in g; 0: as hard as it does. See tissue.py
     this.softness = this.tensed = 1;
     if (d.like) this.tense();
+    else this.mix();
     this.clear();
   }
 
@@ -204,48 +216,123 @@ export class Tissue {
     this.tense();
   }
 
-  /** times: how many times firmer than at rest each point is just now, one number or n of them. network: false for springs alone, which takes half
-   *  the time */
+  /** times: how many times firmer than at rest each point is just now, one number or n of them. network: false for springs alone from this moment on,
+   *  which takes half the time; `lean` goes there softly */
   tense(times = this.tensed, network = this.network) {
-    const { d, n, softness } = this;
+    const { d, n } = this;
+    if (network !== this.network) this.share = network && this.able ? 1 : 0;
     this.tensed = times;
     this.network = network && this.able;
-    const [tune1, start1, tune2, start2] = ['tune1', 'tune1_start', 'tune2', 'tune2_start'].map((k) => d[(this.network ? '' : 'alone_') + k]);
-    const like = d.shape.like[1];
-    const row = new Float64Array(like);
+    if (this.able) this.tune('', this.helped, d.size);
+    this.tune('alone_', this.alone);
+    this.mix();
+    if (!this.able) return;
+    const row = new Float64Array(d.shape.like[1]);
+    for (let i = 0; i < n; i++) line(this.place(i, row), d.static, d.start, d.known.subarray(this.f * i, this.f * (i + 1)));
+    this.seen.fill(0);
+    d.still.set(this.correct());
+  }
+
+  /** with the network or without it, but blended over FADES seconds */
+  lean(network) {
+    this.network = network && this.able;
+  }
+
+  /** how many times softer than in the file a point was made */
+  softer(i) {
+    return Math.min(this.softness, Math.max(1, SOFTEST / this.d.soft[i]));
+  }
+
+  /** ... and how many times firmer it is, with the muscles below it */
+  firmer(i) {
+    return (this.tensed.length ? this.tensed[i] : this.tensed) / this.softer(i);
+  }
+
+  /** what a place is like: Net.static */
+  place(i, row) {
+    for (let k = 0; k < row.length; k++) row[k] = this.d.like[row.length * i + k];
+    const more = Math.log(this.firmer(i)); // the two numbers of it that know how firm it is
+    row[0] += more / 2;
+    row[3] += more;
+    return row;
+  }
+
+  /** the springs of every point: `springs` in tissue.py */
+  tune(which, { a, b, c }, size = null) {
+    const { d, n } = this;
+    const [tune1, start1, tune2, start2] = ['tune1', 'tune1_start', 'tune2', 'tune2_start'].map((k) => d[which + k]);
+    const row = new Float64Array(d.shape.like[1]);
     const h = new Float64Array(start1.length);
     const t = new Float64Array(6);
     for (let i = 0; i < n; i++) {
-      const softer = Math.min(softness, Math.max(1, SOFTEST / d.soft[i]));
-      const firmer = (times.length ? times[i] : times) / softer;
-      for (let k = 0; k < like; k++) row[k] = d.like[like * i + k];
-      row[0] += Math.log(firmer) / 2; // the two numbers of Net.static that know how firm it is
-      row[3] += Math.log(firmer);
-      line(row, tune1, start1, h);
+      line(this.place(i, row), tune1, start1, h);
       for (let k = 0; k < h.length; k++) h[k] = Math.tanh(h[k]);
       line(h, tune2, start2, t);
       let up = 0;
       let down = 0;
       for (let q = 0; q < 3; q++) {
-        // `springs` in tissue.py
-        const w = d.own[i] * Math.sqrt(firmer) * Math.exp(1.2 * Math.tanh(t[q]));
+        const w = d.own[i] * Math.sqrt(this.firmer(i)) * Math.exp(1.2 * Math.tanh(t[q]));
         const z = 0.32 * Math.exp(1.1 * Math.tanh(t[3 + q]));
         const e = Math.exp(-z * w * STEP);
         const k = 3 * i + q;
-        const a = 2 * e * Math.cos(w * STEP * Math.sqrt(1 - z * z));
-        const b = -e * e;
-        const c = ((1 - a - b) * G) / (w * w);
-        ((d.a[k] = a), (d.b[k] = b), (d.c[k] = c));
-        d.hold[k] = d.frame[9 * i + 3 + q] / (d.soft[i] * softer);
-        up += c;
-        down += 1 - a - b;
+        a[k] = 2 * e * Math.cos(w * STEP * Math.sqrt(1 - z * z));
+        b[k] = -e * e;
+        c[k] = ((1 - a[k] - b[k]) * G) / (w * w);
+        d.hold[k] = d.frame[9 * i + 3 + q] / (d.soft[i] * this.softer(i));
+        up += c[k];
+        down += 1 - a[k] - b[k];
       }
-      d.size[i] = up / down;
-      if (this.network) line(row, d.static, d.start, d.known.subarray(this.f * i, this.f * (i + 1)));
+      if (size) size[i] = up / down;
     }
-    if (!this.network) return;
-    this.seen.fill(0);
-    d.still.set(this.correct());
+  }
+
+  /** the springs of just now. What lies between two springs that come to rest comes to rest, too */
+  mix() {
+    const { helped, alone, share } = this;
+    const m = (this.much = share * share * (3 - 2 * share));
+    for (const k of ['a', 'b']) for (let i = 0; i < this[k].length; i++) this[k][i] = m * helped[k][i] + (1 - m) * alone[k][i];
+  }
+
+  /** how far a pull moves the springs in one step. Those that do without the network are pulled a little otherwise, to hang where it hangs: see
+   *  `follow` in tissue.py */
+  pulled(pull) {
+    const { d, drive, much, helped, alone } = this;
+    const { other } = d;
+    for (let k = 0, o = 0; k < drive.length; k += 3) {
+      let x = pull[k];
+      let y = pull[k + 1];
+      let z = pull[k + 2];
+      const less = Math.min(1, KNOWS / Math.sqrt(x * x + y * y + z * z + 1e-18));
+      ((x *= less), (y *= less), (z *= less));
+      for (let q = k; q < k + 3; q++, o += 4) {
+        let v = much * helped.c[q] * pull[q];
+        if (much < 1) v += (1 - much) * alone.c[q] * (pull[q] + (other ? other[o] * x + other[o + 1] * y + other[o + 2] * z + other[o + 3] : 0));
+        drive[q] = v;
+      }
+    }
+    return drive;
+  }
+
+  /** hang still under this pull, as `settle` in tissue.py */
+  settle(pull) {
+    const { a, b, d } = this;
+    const stiff = a.map((v, k) => 1 - v - b[k]);
+    const within = (v, k) => Math.max(-0.98 * d.most[Math.floor(k / 3)], Math.min(0.98 * d.most[Math.floor(k / 3)], v));
+    let u = this.pulled(pull).map((v, k) => within(v / stiff[k], k));
+    this.pull = [pull, pull, pull];
+    let part = PART;
+    let far = Infinity;
+    for (let r = 0; r < ROUNDS; r++) {
+      this.u = [u, u, u.slice()];
+      this.advance(pull);
+      const go = this.u[0].map((v, k) => (part * (v - u[k])) / stiff[k]); // so far the spring would go in the end, if nothing round it changed
+      let most = go.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      if (most > far) ((part /= 2), (most /= 2), go.forEach((v, k) => (go[k] = v / 2)));
+      far = most;
+      u = u.map((v, k) => within(v + go[k], k));
+    }
+    this.u = [u, u.slice(), u.slice()];
+    this.pull = [pull, pull, pull];
   }
 
   /** forget the past, after a cut */
@@ -281,8 +368,9 @@ export class Tissue {
 
   /** one step of 1/60 s; pull in g, in the axes of the skin */
   advance(pull) {
-    const { d, n, seen, network } = this;
-    const { a, b, c, size, still, most } = d;
+    const { d, n, seen, a, b, much } = this;
+    const { size, still, most } = d;
+    const drive = this.pulled(pull);
     const [u, u1, u2] = this.u;
     const [f1, f2] = this.pull;
     const next = u2; // the oldest is not needed any more once it has been looked at
@@ -293,8 +381,8 @@ export class Tissue {
       for (let q = 0; q < 3; q++, k++) {
         const now = u[k];
         const before = u1[k];
-        const then = (base[k] = a[k] * now + b[k] * before + c[k] * pull[k]);
-        if (!network) continue;
+        const then = (base[k] = a[k] * now + b[k] * before + drive[k]);
+        if (!much) continue;
         seen[s + q] = now * z;
         seen[s + 3 + q] = (now - before) * z;
         seen[s + 6 + q] = (before - u2[k]) * z;
@@ -304,11 +392,11 @@ export class Tissue {
         seen[s + 18 + q] = f2[k];
       }
     }
-    const fix = network && this.correct();
+    const fix = much && this.correct();
     for (let i = 0, k = 0; i < n; i++) {
       const half = 0.5 * most[i]; // free up to half of the way it can go, then more and more slowly
       for (let q = 0; q < 3; q++, k++) {
-        const v = network ? base[k] + (fix[k] - still[k]) * size[i] : base[k];
+        const v = much ? base[k] + much * (fix[k] - still[k]) * size[i] : base[k];
         const over = Math.abs(v) - half;
         next[k] = over > 0 ? Math.sign(v) * half * (1 + Math.tanh(over / half)) : v;
       }
@@ -399,7 +487,10 @@ export class Tissue {
   }
 
   step(matrices, dt) {
-    const { d } = this;
+    if (this.share !== (this.network ? 1 : 0)) {
+      this.share = Math.min(Math.max(this.share + ((this.network ? 1 : -1) * Math.min(dt, 0.1)) / FADES, 0), 1);
+      this.mix();
+    }
     const [x, axes] = this.anchors(matrices);
     let far = 0;
     if (this.last) for (let k = 0; k < x.length; k++) far = Math.max(far, Math.abs(x[k] - this.last[0][k]));
@@ -407,13 +498,7 @@ export class Tissue {
       // the first picture, or a cut: hang still
       this.clear();
       const pull = this.load(axes, axes, 1, new Float64Array(x.length));
-      const u = pull.map((v, k) => (v * d.c[k]) / (1 - d.a[k] - d.b[k]));
-      this.u = [u, u.slice(), u.slice()];
-      this.pull = [pull, pull, pull];
-      for (let k = 0; k < 40; k++) {
-        this.advance(pull);
-        this.u = [this.u[0], this.u[0].slice(), this.u[0].slice()];
-      }
+      this.settle(pull);
       this.was = [x, x];
       this.last = [x, axes];
       this.past = x;

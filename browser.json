@@ -13,10 +13,21 @@
     "colour": "js/colour.js",
     "water": "js/water.js",
     "muscles": "js/muscles.js",
+    "pace": "js/pace.js",
     "tissue": "js/tissue.js",
     "fast": "js/fast.js"
   },
   "files": {
-    "flesh": ["flesh/alex.flesh", "flesh/sam.flesh"]
+    "flesh": ["flesh/alex.flesh", "flesh/sam.flesh"],
+    "worker": [
+      "js/flesh_worker.js",
+      "js/skin.js",
+      "js/pace.js",
+      "js/tissue.js",
+      "js/fast.js",
+      "js/muscles.js",
+      "js/colour.js",
+      "js/water.js"
+    ]
   }
 }

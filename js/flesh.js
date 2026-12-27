@@ -10,7 +10,7 @@
 // points, normals, faces   the mesh as it is drawn, in metres, in the order of the .glb the file was made from
 // names       names of the bones in the order in which the page has them; left out: the order of the file (flesh.names)
 // bears       how hard a movement may pull at the flesh at most, in g; only for bones that jump from one moment to the next (see tissue.py)
-// springs     true: without the network, for half the time; a slow device comes to that by itself
+// springs     true: without the network, for half the time; a slow device comes to that by itself, and back when there is time again (pace.js)
 // time        seconds; a moment that lies before the last one begins anew
 // bones       bones x 12, rows of 3 x 4: from the file into the room, without the offset
 // air         litres in the lungs on top of a quiet breath out, 0 to about 3; not the cubic metres of `air` in breath.py
@@ -22,7 +22,7 @@
 // effort      { role: 0..1 }, how hard an engine says the joints work; muscles then tighten also where the movement does not show it
 // rests       names of the parts of the body that lie on something, as in dynamics.py; left out, it is found out
 // helps       { muscle: 0..1 }, muscles that help to breathe, as `helpers()` of breath.py gives them
-// muscles     false: none show. flesh.muscles = false switches them off later; a device that is too slow does so by itself
+// muscles     false: none show. flesh.muscles = false switches them off later; a device that is too slow does so by itself, for as long as it is
 // offset      metres, three for each point, to be added to the points of the file before the bones move them
 // press       flesh.press({ at, size, kpa }): something presses there from now on, until it is called with kpa: 0. The skin pales. at: number of a point
 //
@@ -128,10 +128,10 @@ class Flesh {
 
   set softness(softness) {
     this.#softness = softness;
-    this.#worker.postMessage({ t: 'soften', softness, springs: this.springs });
+    this.#worker.postMessage({ t: 'soften', softness });
   }
 
-  /** false: muscles do not show. It turns false by itself on a device that is too slow, and is false if the file has none */
+  /** false: muscles do not show. It is false by itself while a device is too slow, and always if the file has none */
   get muscles() {
     return this.#muscles;
   }

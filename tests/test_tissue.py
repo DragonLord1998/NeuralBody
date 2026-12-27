@@ -1,7 +1,6 @@
 """The soft tissue: quiet when nothing moves, sagging when softer, never running away, the same in Python and in the browser."""
 
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,7 +15,7 @@ from neuralbody import movements
 from neuralbody.layer import Layer, regions
 from neuralbody.shape import volume
 from neuralbody.tissue import NETWORK, Tissue
-from people import alex, frames, heavy, run, sam, who
+from people import alex, frames, heavy, need_node, run, sam, who
 
 HERE = Path(__file__).resolve().parents[1]
 
@@ -148,9 +147,7 @@ def test_unseen_movement():
 
 def test_browser():
     """js/tissue.js gives the same numbers (needs node)"""
-    node = shutil.which("node")
-    if not node:
-        return print("no node here, not tested")
+    node = need_node()
     for apart in (0.0105, 0.020):
         for network in (False, True):
             browser(node, apart, network)

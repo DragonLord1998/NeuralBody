@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from people import alex, frames, run, sam
+from people import alex, frames, need_node, run, sam
 
 from neuralbody import flesh, movements
 from neuralbody.breath import Breath
@@ -57,9 +57,7 @@ def mesh(c, folder, name):
 
 def test_page():
     """js/flesh.js, its worker and js/skin.js (needs node)"""
-    node = shutil.which("node")
-    if not node:
-        return print("no node here, not tested")
+    node = need_node()
     c = alex()
     M = np.array([c.matrices(*f) for f in frames(c, movements.jumps(c, 2.0), 30)], np.float32)
     with tempfile.TemporaryDirectory() as d:
@@ -98,9 +96,7 @@ def arms_up(c, seconds=2.0):
 
 def test_muscles_on_a_page():
     """js/muscles.js does the same as muscles.py, at the same moment; and what js/skin.js makes of it (needs node)"""
-    node = shutil.which("node")
-    if not node:
-        return print("no node here, not tested")
+    node = need_node()
     ways = dict(stand=movements.stand, squats=movements.squats, jumps=movements.jumps, arms=arms_up, walk=movements.walk, sit=movements.sit)
     ways |= dict(lie=movements.lie)
     want, slow = {}, {}
