@@ -4,10 +4,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Skin } from '../js/skin.js';
 import { load, Tissue } from '../js/tissue.js';
+import { counted, judge, quickest, timed } from './clock.mjs';
 
 const folder = process.argv[2];
 const cut = (name) => ((b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length))(readFileSync(`${folder}/${name}`));
-const busy = () => (process.threadCpuUsage ?? process.cpuUsage).call(process).user / 1000;
 let wrong = 0;
 const check = (what, ok, more = '') => {
   console.log(ok ? '    ok ' : '    NOT', what + (more && `: ${more}`));
@@ -162,22 +162,26 @@ for (const [who, names] of Object.entries(said.who)) {
       skin.clear();
       const moves = new Float32Array(cut(`${who}_${name}.bin`));
       for (let k = 0, i = 0; k < moves.length; k += size, i++) {
-        const [began, clock] = [busy(), performance.now()];
-        skin.step(moves.subarray(k, k + size), 1 / 30, 0.3 + 0.2 * Math.sin(i / 10));
-        if (i % 3 === 0) skin.colour.step({ blood: new Float32Array(zones).fill(0.3 + (i % 2) / 50) }, 0.1);
-        each.push([busy() - began, performance.now() - clock]);
+        const clock = performance.now();
+        const [ms, counts] = timed(() => {
+          skin.step(moves.subarray(k, k + size), 1 / 30, 0.3 + 0.2 * Math.sin(i / 10));
+          if (i % 3 === 0) skin.colour.step({ blood: new Float32Array(zones).fill(0.3 + (i % 2) / 50) }, 0.1);
+        });
+        each.push([ms, performance.now() - clock, counts]);
       }
     });
     return each.slice(30);
   });
-  const least = costs[0].map(([v], k) => Math.min(v, costs[1][k][0], costs[2][k][0]));
-  const [half, slow, most] = [0.5, 0.95, 1].map((p) => of(least, p));
+  const least = counted(costs[0].map((_, k) => quickest(costs.map((v) => (v[k][2] ? v[k][0] : null)))).map((v) => [v, v !== null]));
+  const [half, slow, most] = [0.5, 0.95, 1].map((p) => (least ? of(least, p) : null));
   const both = (v) => [0.5, 0.95].map((p) => of(v, p).toFixed(1)).join(', 95 of 100 below ');
   const plain = [0, 1].map((w) => both(costs[0].map((v) => v[w])));
-  check(
+  judge(
+    check,
     `${who}: flesh, breath, muscles and colour together: 95 of 100 moments below 14 ms`,
-    slow < 14,
-    `${half.toFixed(1)} ms, 95 of 100 below ${slow.toFixed(1)}, all below ${most.toFixed(1)}; one plain run: ${plain[0]}, by the clock ${plain[1]}`,
+    slow,
+    14,
+    `${half?.toFixed(1)} ms, 95 of 100 below ${slow?.toFixed(1)}, all below ${most?.toFixed(1)}; one plain run: ${plain[0]}, by the clock ${plain[1]}`,
   );
   check(`${who}: normals belong to the skin as it is`, turned < 1, `at 999 of 1000 points they are off by ${turned.toFixed(2)} degrees at most`);
 

@@ -188,7 +188,7 @@ The points are strewn at random. Before the skin was evened out, with seven nets
 | The whole `Body` in Python, 11 mm | | 15 | 26 |
 | The whole `Body` in Python, 20 mm | | 10 | 15 |
 
-The browser version was timed in Node.js, without drawing anything.
+The browser version was timed in Node.js, without drawing anything. The two rows for the whole `Body` are from an earlier version, before tensed muscles made the flesh firmer; it is a little slower now, and they will be measured again.
 
 Its loops have become leaner since, with the same skin to 0.0001 mm. Old against new in one go, with other work beside it, a moment of the prepared file (20 mm):
 
@@ -219,7 +219,7 @@ In Chromium, one plain run of eight seconds of jumps on Alex, by the clock:
 | Without muscles | 11.1, 13.8 |
 | With muscles and a shower | 17.6, 42.5; the muscles switched themselves off |
 
-The tests ask for 14 ms in the second row of the first table. By the clock a laptop as busy as this one does not keep to that. What somebody sees then is skin that comes a moment later; pictures do not wait for it.
+The tests ask for 14 ms in the second row of the first table, as long as the processor runs at full pace; one that is too hot slows down, and then they say so and do not judge. By the clock a laptop as busy as this one does not keep to that. What somebody sees then is skin that comes a moment later; pictures do not wait for it.
 
 **When there is too little time** (`js/pace.js`): if the middle one of thirty moments takes more than 18 ms four times in a row, about four seconds, the muscles are left out, and if that is not enough, the network. The first four seconds do not count, as a page that is still loading makes everything slow. Both come back when there has been time for them for ten seconds, and each time that was wrong it takes twice as long until the next try. Whatever goes or comes is blended over a second or more. `flesh.muscles` and `flesh.springs` say how it is just now; `flesh.muscles = true` tries everything again at once.
 

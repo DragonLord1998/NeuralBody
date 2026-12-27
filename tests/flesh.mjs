@@ -8,6 +8,7 @@ import { Pace } from '../js/pace.js';
 import { Skin } from '../js/skin.js';
 import { load } from '../js/tissue.js';
 import { Water } from '../js/water.js';
+import { counted, judge, quickest, timed } from './clock.mjs';
 
 const folder = process.argv[2];
 const cut = (name) => ((b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length))(readFileSync(`${folder}/${name}`));
@@ -20,6 +21,7 @@ const mm = (v) => `${(1000 * v).toFixed(1)} mm`;
 const far = (a, i, b = null) => Math.hypot(...[0, 1, 2].map((q) => a[3 * i + q] - (b ? b[3 * i + q] : 0)));
 const most = (a, b, at) => at.reduce((m, i) => Math.max(m, far(a, i, b)), 0);
 const refused = async (go) => go().then(() => '', (e) => e.message); // prettier-ignore
+const usually = (times) => counted(times)?.reduce((sum, v, _, all) => sum + v / all.length, 0) ?? null;
 const people = {};
 
 for (const who of ['alex', 'sam']) {
@@ -191,13 +193,8 @@ for (const who of ['alex', 'sam']) {
   for (let k = 0; k < 60; k++) v = colour.step(null, 1 / 30);
   check('then it is quiet again', v === null && !colour.touched.size);
   check('only what has changed is named', Object.keys(colour.step({ blood: 0.5, sweat: 0.5 }, 0.1)).join() === 'blood');
-  const each = [0, 1, 2].map(() => {
-    const began = process.threadCpuUsage().user;
-    for (let k = 0; k < 40; k++) colour.step({ blood: k % 2, sweat: k % 2 }, 0.1);
-    return (process.threadCpuUsage().user - began) / 40000;
-  });
-  const cost = Math.min(...each); // the quickest counts: other programs only make it slower
-  check('two of them cost at most 4 ms, ten times a second', cost < 4, `${cost.toFixed(1)} ms`);
+  const costs = [0, 1, 2].map(() => usually(Array.from({ length: 40 }, (_, k) => timed(() => colour.step({ blood: k % 2, sweat: k % 2 }, 0.1)))));
+  judge(check, 'two of them cost at most 4 ms, ten times a second', quickest(costs), 4);
 }
 
 // water on the skin: what a shower hits, how it runs down, a bath, a towel
@@ -263,13 +260,8 @@ for (const who of ['alex', 'sam']) {
   const [hot, cold] = [red(42), red(12)];
   check('legs in a hot bath are wet and flush', hot[0] > 0.9 && hot[1] > 0.15 && hot[2] === 0 && hot[3] === 0 && hot[4] === 0, hot.join(', '));
   check('in cold water they pale and shiver', cold[0] > 0.9 && cold[1] < -0.1 && cold[2] > 0.5, cold.join(', '));
-  const times = [0, 1, 2].map(() => {
-    const began = process.threadCpuUsage().user;
-    for (let k = 0; k < 20; k++) water.step({ streams: [shower], still: [] }, stand, 0.1);
-    return (process.threadCpuUsage().user - began) / 20000;
-  });
-  const cost = Math.min(...times); // as below: other programs only make it slower
-  check('water costs at most 5 ms, ten times a second', cost < 5, `${cost.toFixed(1)} ms`);
+  const costs = [0, 1, 2].map(() => usually(Array.from({ length: 20 }, () => timed(() => water.step({ streams: [shower], still: [] }, stand, 0.1)))));
+  judge(check, 'water costs at most 5 ms, ten times a second', quickest(costs), 5);
 }
 
 // real movements: the numbers go back to Python, which has worked out the same; and what a moment costs
@@ -279,22 +271,19 @@ const size = alex.stand.length;
 const skin = new Skin(alex.file, alex.mesh);
 skin.tissue.soften(1.6);
 skin.flexes = skin.much = 0; // Python has the soft tissue alone here; tests/muscles.mjs has the muscles
-const busy = () => (process.threadCpuUsage ?? process.cpuUsage).call(process).user / 1000;
-// the same three times over, and the quickest counts: other programs that run beside it make it slower, never quicker
+// the same three times over, and the quickest counts
 const usual = [0, 1, 2].map(() => {
   skin.clear();
   const costs = [];
   const got = [];
   for (let k = 0; k < moves.length; k += size) {
-    const began = busy();
-    const { offset } = skin.step(moves.subarray(k, k + size), 1 / 30, 0.4);
-    costs.push(busy() - began);
-    got.push(offset);
+    costs.push(timed(() => got.push(skin.step(moves.subarray(k, k + size), 1 / 30, 0.4).offset)));
   }
   writeFileSync(`${folder}/offsets.bin`, Buffer.concat(got.map((v) => Buffer.from(v.buffer))));
-  return costs.sort((a, b) => a - b)[costs.length >> 1];
+  const good = counted(costs);
+  return good && good.sort((a, b) => a - b)[good.length >> 1];
 });
-check('a moment costs at most 14 ms', Math.min(...usual) < 14, `${usual.map((v) => v.toFixed(1)).join(', ')} ms in three runs`);
+judge(check, 'a moment costs at most 14 ms', quickest(usual), 14, `${usual.map((v) => v?.toFixed(1) ?? 'none').join(', ')} ms in three runs`);
 
 // flesh.js with its worker; Node has workers of another kind, so they get what a browser gives
 let slow = 0; // workers made from now on believe that so many moments take 40 ms, and then 5. The others count the time of the processor, not of the clock

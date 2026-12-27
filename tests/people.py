@@ -4,6 +4,7 @@ import functools
 import shutil
 import sys
 import time
+from pathlib import Path
 from unittest import SkipTest
 
 import nce
@@ -24,6 +25,16 @@ def heavy():
 @functools.lru_cache
 def alex():
     return nce.load(example.alex())
+
+
+def full_pace():
+    """does the core this runs on keep 88 % of its highest clock? tests/clock.mjs says why. True where nobody says how fast it is"""
+    try:
+        core = Path("/proc/self/stat").read_text().rsplit(") ")[-1].split()[36]
+        now, most = (int(Path(f"/sys/devices/system/cpu/cpu{core}/cpufreq/{k}").read_text()) for k in ("scaling_cur_freq", "cpuinfo_max_freq"))
+        return now >= 0.88 * most
+    except OSError:
+        return True
 
 
 def who(c):

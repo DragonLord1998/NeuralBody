@@ -14,7 +14,7 @@ import numpy as np
 import nce
 from neuralbody import movements
 from neuralbody.body import Body
-from people import alex, frames, run
+from people import SkipTest, alex, frames, full_pace, run
 
 
 @functools.lru_cache
@@ -82,10 +82,13 @@ def test_quick_enough():
         b.clear()
         each = []
         for turns, places in f:
-            t = time.process_time()
+            full, t = full_pace(), time.process_time()
             b.step(turns, places, None, 1 / 30)
-            each.append(1000 * (time.process_time() - t))
-        ms = np.median(each[20:])
+            t = 1000 * (time.process_time() - t)
+            each.append(t if full and full_pace() else np.nan)
+        if np.isnan(each[20:]).mean() > 0.1:
+            raise SkipTest("too slow a clock, the processor is too hot")
+        ms = np.nanmedian(each[20:])
         print(f"{ms:.1f} ms of one processor core a picture, {len(c.file_points)} points, {b.tissue.net.n} points of tissue ({name})")
         assert ms < 45  # 33 is wanted; a laptop that is busy with other things needs longer
 
