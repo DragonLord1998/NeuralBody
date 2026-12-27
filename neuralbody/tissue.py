@@ -16,13 +16,15 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.spatial import cKDTree
 
-from .layer import FAT_FIRM, USUAL, Layer, square
+from .layer import APART, FAT_FIRM, USUAL, Layer, square
 
 STEP, G, HEAVY = 1 / 60, 9.81, 1000.0
 COARSE = 0.036  # metres between the points of the coarse net
 STATIC = 9  # numbers that say what a place is like
 SEEN = 21  # numbers that say how it moves
-WEIGHTS = Path(__file__).with_name("tissue.npz")
+WEIGHTS = Path(__file__).with_name("tissue.npz")  # the network
+SPRINGS = Path(__file__).with_name("springs.npz")  # the best springs without a network
+NETWORK = False  # what is used if nobody asks for anything else; the reason stands in the README
 MANY = 8  # steps for one picture at most
 
 
@@ -36,7 +38,7 @@ class Net:
         self.most = (0.03 + l.depth[:, None]).astype(np.float32)  # metres; no place can go farther than its flesh is deep
         # a coarse net above
         order, free, take = np.random.default_rng(1).permutation(n), np.ones(n, bool), []
-        tree = cKDTree(np.c_[l.points, 0.02 * l.normal])
+        tree = cKDTree(np.c_[l.points + [1, 0, 0] * (l.side[:, None] * 0.5), 0.02 * l.normal])  # left and right far apart
         ball = tree.query_ball_point(tree.data, COARSE)
         for i in order:
             if free[i]:
@@ -127,20 +129,20 @@ class Tissue:
     moved                 the same for the points of the layer, in the file's axes
     tense(times)          how many times firmer than at rest each point is just now (tensed muscles)
     clear()               forget the past, after a cut
-    network               False: the springs alone, to compare
+    apart                 metres between the points: 0.020 instead of 0.0105 needs about a quarter of the time and is a little less exact
+    network               False: every point is a spring of its own, as good as springs can be, and quicker. True: the network corrects them
     """
 
-    def __init__(self, character, use=USUAL, softer=None, weights=WEIGHTS, network=True, layer=None, firmer=1.0):
-        self.layer = layer or Layer(character, use=use, softer=softer)
+    def __init__(self, character, use=USUAL, softer=None, weights=None, network=NETWORK, layer=None, firmer=1.0, apart=APART):
+        self.layer = layer or Layer(character, use=use, softer=softer, apart=apart)
         self.net = Net(self.layer)
+        weights = (WEIGHTS if network else SPRINGS) if weights is None else weights
         self.w = {k: v.astype(np.float32) for k, v in (weights if isinstance(weights, dict) else np.load(weights)).items()}
         self.network = network
         self.hold = np.broadcast_to(np.asarray(firmer, float), (self.net.n,)) / self.layer.softer
         self.anchors = Anchors(self.layer, self.hold)
         self.frame = self.layer.frame.astype(np.float32)
-        s, l = self.layer.shape, self.layer
-        rows = np.repeat(l.skin, l.of.shape[1])
-        self.lay = sp.csr_matrix((l.share.ravel().astype(np.float32), (rows, l.of.ravel())), (len(s.points), self.net.n))
+        self.lay = self.layer.spread()
         self.tense(1.0)
         self.clear()
 
@@ -217,12 +219,14 @@ class Tissue:
     def save(self, path):
         """everything js/tissue.js needs for this character, in one file: a line of JSON, then the numbers"""
         n, w = self.net, self.w
-        a = dict(
-            a=self.a, b=self.b, c=self.c, size=self.size, known=self.known, still=self.still, most=n.most, frame=self.frame, hold=self.anchors.hold
-        )
+        a = dict(a=self.a, b=self.b, c=self.c, size=self.size, most=n.most, frame=self.frame, hold=self.anchors.hold)
         a |= dict(x=self.layer.file_points, rest=self.layer.frame, one=self.layer.shape.one)
-        a |= {f"w_{k}": w[k] for k in ("seen", "far1", "far1_start", "far2", "far2_start", "near", "near_start", "out")}
-        for k, m in dict(near=n.near, far=n.far, up=n.up, down=n.down, bones=self.anchors.w, lay=self.lay).items():
+        thin = dict(bones=self.anchors.w, lay=self.lay)
+        if self.network:
+            a |= dict(known=self.known, still=self.still)
+            a |= {f"w_{k}": w[k] for k in ("seen", "far1", "far1_start", "far2", "far2_start", "near", "near_start", "out")}
+            thin |= dict(near=n.near, far=n.far, up=n.up, down=n.down)
+        for k, m in thin.items():
             a |= {f"{k}_at": m.indptr, f"{k}_of": m.indices, f"{k}_by": m.data}
         head, parts, at = {}, [], 0
         for k, v in a.items():

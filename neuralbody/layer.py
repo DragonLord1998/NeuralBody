@@ -3,6 +3,7 @@
 The slow simulation (train/simulate.py) and the small network that learned from it (tissue.py) both stand on this."""
 
 import numpy as np
+from scipy.sparse import csr_matrix
 from scipy.spatial import cKDTree
 
 from .shape import NEXT, SEGMENTS, bars, measure, ramp
@@ -133,10 +134,14 @@ class Layer:
         self.softer = self.softer * self.own
         self.axes(character)
         near6 = np.c_[self.points, 0.02 * self.normal]
-        d, i = cKDTree(near6).query(near6, NEAR + 1)
-        self.near = i[:, 1:]
+        # left and right do not look at each other: the simulation knows only one half of a body, and that is what the network learned from
+        self.side = np.ones(len(self.points), int) if half else np.where(self.points[:, 0] < 0, -1, 1)
+        self.near = np.zeros((len(self.points), NEAR), int)
+        for q in np.unique(self.side):
+            on = np.flatnonzero(self.side == q)
+            self.near[on] = on[cKDTree(near6[on]).query(near6[on], NEAR + 1)[1][:, 1:]]
         # the skin above
-        skin = np.flatnonzero(whole > 0.03)
+        skin = np.flatnonzero((whole > 0.03) & (s.points[:, 0] > (0.0 if half else -9.0)))
         d, i = cKDTree(near6).query(np.c_[s.points[skin], 0.02 * s.normal[skin]], 4)
         g = np.exp(-((d / (0.75 * apart)) ** 2)) + 1e-9
         self.skin, self.of, self.share = skin, i, g / g.sum(1, keepdims=True) * ramp(whole[skin], 0.03, 0.25)[:, None]
@@ -181,6 +186,11 @@ class Layer:
         self.depth, self.far = np.clip(np.minimum(far, most), 0.006, None), far
         self.fat = np.minimum(self.fat, 0.6 * self.depth)
         self.inward = inward
+
+    def spread(self):
+        """a thin matrix: ways of the layer's points -> ways of all points of the closed skin"""
+        rows = np.repeat(self.skin, self.of.shape[1])
+        return csr_matrix((self.share.ravel().astype(np.float32), (rows, self.of.ravel())), (len(self.shape.points), len(self.points)))
 
     def deep_chest(self):
         """how many times softer the chest is than the table says. What is deeper there than muscle is fat and gland. Both are taken as

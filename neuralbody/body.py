@@ -12,10 +12,10 @@ import numpy as np
 
 from .breathing import Breath, Chest
 from .circulation import Circulation
-from .layer import USUAL
+from .layer import APART, USUAL
 from .muscles import Muscles
 from .shape import measure
-from .tissue import Tissue
+from .tissue import NETWORK, Tissue
 
 BURNS = 89.0  # W for every kg of fully tensed muscle that does not move (Umberger et al. 2003, half of it fast fibres)
 MUSCLE = 1060.0  # kg/m3
@@ -26,19 +26,21 @@ class Body:
     """
     use, softer    which regions are soft tissue and how much softer than usual, as {"belly": 1.5}
     parts          leave some out to save time, or because you only need one: ("muscles", "breathing", "circulation", "tissue")
+    apart          metres between the points of the soft tissue; 0.020 makes that part about four times quicker
+    network        True: the soft tissue is corrected by the network; False: every point swings for itself, which is quicker
     work           0..1: what the body is doing now against the most it can keep up for minutes
     room           dict(air=22, wind=0.15, humid=0.5): degrees C, m/s, 0..1; change it whenever you like
     """
 
     PARTS = ("muscles", "breathing", "circulation", "tissue")
 
-    def __init__(self, character, use=USUAL, softer=None, age=35, seed=0, parts=PARTS):
+    def __init__(self, character, use=USUAL, softer=None, age=35, seed=0, parts=PARTS, apart=APART, network=NETWORK):
         c = self.character = character
         s = self.shape = measure(c)
         self.muscles = Muscles(c) if "muscles" in parts else None
         self.chest = Chest(c) if "breathing" in parts else None
         self.blood = Circulation(c, age=age, seed=seed) if "circulation" in parts else None
-        self.tissue = Tissue(c, use=use, softer=softer) if "tissue" in parts else None
+        self.tissue = Tissue(c, use=use, softer=softer, apart=apart, network=network) if "tissue" in parts else None
         self.breath = Breath(s.weight, s.scale, seed)
         self.room = dict(air=22.0, wind=0.15, humid=0.5)
         self.offset = np.zeros((len(c.file_points), 3), np.float32)

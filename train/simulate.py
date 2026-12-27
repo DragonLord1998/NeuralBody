@@ -307,7 +307,7 @@ CLIPS = dict(
     alex_stop=("alex", "jumps", dict(pace=1.7, still=(1.35, 2.7)), 3.0), alex_mixed_1=("alex", "shaken", dict(seed=11), 4.0),
     alex_walk=("alex", "walk", {}, 3.5), alex_twists=("alex", "twists", dict(pace=0.8), 3.0), alex_squats=("alex", "squats", dict(pace=0.8), 3.0),
     alex_mixed_2=("alex", "shaken", dict(seed=12, strong=1.2, still=(1.5, 2.6)), 3.6),
-    test_mixed=("small", "shaken", dict(seed=100, strong=1.3), 4.0), stop_1=("heavy", "jumps", dict(pace=1.7, still=(1.35, 2.7)), 3.0),
+    test_mixed=("small", "shaken", dict(seed=100), 4.0), stop_1=("heavy", "jumps", dict(pace=1.7, still=(1.35, 2.7)), 3.0),
 )  # fmt: skip
 TABLE = (
     "jumps",
@@ -351,6 +351,20 @@ def scene(name):
     return c, layer, Smooth(movements.ALL[move](c, seconds, **settings), still), firmer
 
 
+def sample(folder, path):
+    """a few places of the jumping jacks, for tests/test_tissue.py. Kept as places on the skin and ways in the axes of the file, because the numbers
+    of the layer's points change with the smallest change of the character"""
+    out = {}
+    for name in ("test_jacks", "alex_test_jacks"):
+        layer, clip = scene(name)[1], np.load(Path(folder) / f"{name}.npz")
+        assert clip["moved"].shape[1] == len(layer.points), f"{name} was made with another version of the character: simulate it again"
+        lay = layer.spread()
+        places = np.flatnonzero(lay @ layer.soft > 0.3)[::16]
+        moved = np.stack([(lay @ u)[places] for u in clip["moved"][::2]])
+        out |= {f"{name}_places": layer.shape.file_points[places].astype(np.float32), f"{name}_moved": (1000 * moved).astype(np.float16)}
+    np.savez_compressed(path, **out)
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("folder")
@@ -367,11 +381,15 @@ def main():
         t = time.time()
         c, layer, motion, firmer = scene(name)
         flesh = Flesh(c, layer, firmer)
-        bones, moved, left = play(c, motion, flesh)
+        try:
+            bones, moved, left = play(c, motion, flesh)
+        except ArithmeticError as e:
+            print(f"{name}: left out, {e}", flush=True)
+            continue
         if left > 0.03:  # shaken harder than the solver can follow: nothing to learn from
             print(f"{name}: left out, forces do not fit ({left:.2f})", flush=True)
             continue
-        np.savez_compressed(folder / f"part_{name}.npz", bones=bones, moved=moved, firmer=firmer.astype(np.float32), left=left)
+        np.savez_compressed(folder / f"part_{name}.npz", bones=bones, moved=moved, firmer=firmer.astype(np.float32), left=left, points=layer.points)
         (folder / f"part_{name}.npz").rename(folder / f"{name}.npz")
         print(
             f"{name}: {len(layer.points)} points, {len(moved)} moments, up to {1000 * np.abs(moved).max():.0f} mm, {time.time() - t:.0f} s, forces fit to {left:.4f}",

@@ -13,29 +13,44 @@ import time
 from pathlib import Path
 import numpy as np
 import torch
+from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import simulate  # noqa: E402
+from neuralbody.layer import APART, Layer  # noqa: E402
 from neuralbody.tissue import SEEN, STATIC, STEP, Anchors, Net, Tissue, _tune, held, springs  # noqa: E402
 
 WIDE = FAR = 24
 LONGEST = 48
+ACROSS = 7  # the number of a place that changes its sign in the mirror
 
 
 class Clip:
     """one movement of the simulation, turned into what the network sees; kept in a file, so that the next start is quick"""
 
-    def __init__(self, name, folder):
+    def __init__(self, name, folder, dice=None):
+        """dice: the points of the layer are strewn anew, now and then farther apart, so that the network does not learn one net of points by heart"""
         self.name, keep = name, folder / "seen" / f"{name}.npz"
         self.layer = None
         d = np.load(folder / f"{name}.npz")
         c, self.layer, _, firmer = simulate.scene(name)
         self.bones, self.firmer, moved = d["bones"].astype(float), firmer, d["moved"]
+        if "points" in d and (d["points"].shape != self.layer.points.shape or np.abs(d["points"] - self.layer.points).max() > 1e-4):
+            raise SystemExit(f"{name}: this clip was made with another version of the character or of the layer. Delete it and simulate it again")
+        if dice:
+            old = self.layer
+            self.layer = Layer(
+                c, half=True, shallow=name in simulate.TABLE, seed=int(dice.integers(1, 10000)), apart=dice.choice([APART, APART, 0.014, 0.020])
+            )
+            d, i = cKDTree(np.c_[old.points, 0.02 * old.normal]).query(np.c_[self.layer.points, 0.02 * self.layer.normal], 4)
+            w = np.exp(-((d / 0.008) ** 2)) + 1e-9
+            w /= w.sum(1, keepdims=True)
+            moved, firmer = np.einsum("nk,tnka->tna", w, moved[:, i]).astype(np.float32), np.exp((w * np.log(firmer)[i]).sum(1))
+            self.firmer = firmer
         self.net = Net(self.layer)
         self.static, self.own = map(torch.from_numpy, self.net.static(firmer / self.layer.softer))
-        if not keep.exists():
-            keep.parent.mkdir(exist_ok=True)
+        if dice or not keep.exists():
             on, F, x1, x2 = Anchors(self.layer, firmer / self.layer.softer), [], None, None
             for m in self.bones:
                 x, R = on.at(m)
@@ -43,13 +58,23 @@ class Clip:
                 F.append(on.load(R, (x - 2 * x1 + x2) / STEP**2))
                 x1, x2 = x, x1
             F[0] = F[1] = F[2]  # the first two are not known, the simulation was already on its way
-            np.savez(keep, load=np.array(F), moved=np.einsum("nba,tnb->tna", self.layer.frame, moved).astype(np.float32))
-        k = np.load(keep)
+            k = dict(load=np.array(F), moved=np.einsum("nba,tnb->tna", self.layer.frame, moved).astype(np.float32))
+            if not dice:
+                keep.parent.mkdir(exist_ok=True)
+                np.savez(keep, **k)
+        else:
+            k = np.load(keep)
         self.load, self.moved = torch.from_numpy(k["load"]), torch.from_numpy(k["moved"])
         self.most = torch.from_numpy(self.net.most)
         self.soft = torch.from_numpy(self.layer.soft.astype(np.float32))[:, None]
-        self.m = {}
+        # what a small way of each point adds to the volume of the body
+        l, skin = self.layer, self.layer.shape
+        out = np.zeros((len(l.points), 3))
+        np.add.at(out, l.of, l.share[:, :, None] * (skin.file_normal * skin.area[:, None])[l.skin][:, None])
+        self.out = torch.from_numpy(np.einsum("nba,nb->na", l.frame, out).astype(np.float32))
+        self.m, self.like = {}, {}
         for flip in (0, 1):
+            self.like[flip] = self.static * torch.tensor([1.0 - 2 * flip * (k == ACROSS) for k in range(STATIC)])
             n, m = self.net, {}
             for k in ("near", "far", "up", "down"):
                 q = getattr(n, k)
@@ -94,9 +119,9 @@ class Model(torch.nn.Module):
         quiet: nothing pulls any more after `at` but a steady load; so many steps go by before the ones that count"""
         m = clip.m[flip]
         s = torch.tensor([1.0, -1.0 if flip else 1.0, 1.0])
-        a, b, c = springs(clip.own, _tune(clip.static, self.w, torch), torch)
+        a, b, c = springs(clip.own, _tune(clip.like[flip], self.w, torch), torch)
         z = (c.mean(1, keepdim=True) / (1 - a - b).mean(1, keepdim=True)).detach()
-        known = clip.static @ self.w["static"] + self.w["start"]
+        known = clip.like[flip] @ self.w["static"] + self.w["start"]
         still = self.correct(torch.zeros(len(a), SEEN), known, m) if network else 0
         u = [clip.moved[at - k] * s for k in range(3)]
         if noise:
@@ -143,7 +168,7 @@ def main():
     a.add_argument("--rate", type=float, default=3e-3)
     a.add_argument("--whole", type=float, default=50, help="minutes of the whole training: the learning rate falls to a tenth until then")
     a.add_argument("--test", action="store_true")
-    a.add_argument("--sample", help="writes a few points of the jumping jacks and the plain springs into this file, for tests/test_tissue.py")
+    a.add_argument("--sample", help="writes a few places of the jumping jacks into this file, for tests/test_tissue.py")
     a = a.parse_args()
     begun, folder = time.time(), Path(a.folder)
     state = Path(a.state or folder / "training.pt")
@@ -174,7 +199,7 @@ def main():
         np.savez(folder / "springs.npz", **w)
 
     if not a.test:
-        clips = [Clip(n, folder) for n in there if "test_" not in n]
+        clips = [Clip(n, folder, dice) for n in there if "test_" not in n]
         print(f"{len(clips)} clips to learn from, ready after {time.time() - begun:.0f} s", flush=True)
         start, saved, total, count = time.time(), time.time(), 0.0, 0
         used0 = used
@@ -195,8 +220,9 @@ def main():
                 size = (true * 1000).square().sum(2).mean() + 0.3
                 loss = off.square().sum(2).mean() / size
                 fast = (off[1:] - off[:-1]).square().sum(2).mean() / ((true[1:] - true[:-1]) * 1000).square().sum(2).mean().add(0.05)
+                wrong = ((u - true) * c.out).sum((1, 2)).square().mean() / (true.norm(dim=2) * c.out.norm(dim=1)).sum(1).square().mean()
                 o.zero_grad()
-                (loss + 0.3 * fast).backward()
+                (loss + 0.3 * fast + 20 * wrong).backward()  # wrong: volume that the simulation neither wins nor loses
                 if net and n % 4 == 0:  # two seconds after the last movement nothing may go on trembling, not even a few points
                     u = m.run(c, at, 6, flip, quiet=120) * 1000
                     speed = (u[1:] - u[:-1]).square().sum(2).mean(0).topk(20).values.mean()  # mm a step
@@ -226,17 +252,12 @@ def main():
         if (folder / "tissue.npz").exists():
             check(tests[0], folder)
         if a.sample:
-            out = {f"springs_{k}": v for k, v in np.load(folder / "springs.npz").items()}
-            for c in tests:
-                if "jacks" in c.name:
-                    points = np.flatnonzero(c.layer.soft > 0.3)[::12]
-                    out |= {f"{c.name}_points": points, f"{c.name}_moved": (1000 * c.moved.numpy()[::2, points]).astype(np.float16)}
-            np.savez_compressed(a.sample, **out)
+            simulate.sample(folder, a.sample)
 
 
 def check(clip, folder):
     """the version without torch must do the same"""
-    t = Tissue(None, weights=folder / "tissue.npz", layer=clip.layer, firmer=clip.firmer)
+    t = Tissue(None, weights=folder / "tissue.npz", layer=clip.layer, firmer=clip.firmer, network=True)
     out = []
     begun = time.time()
     for m in clip.bones:

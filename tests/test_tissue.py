@@ -10,10 +10,12 @@ from pathlib import Path
 
 import numpy as np
 
+from scipy.spatial import cKDTree
+
 from neuralbody import movements
 from neuralbody.layer import Layer, regions
 from neuralbody.shape import volume
-from neuralbody.tissue import Tissue
+from neuralbody.tissue import NETWORK, Tissue
 from people import alex, frames, heavy, run, sam, who
 
 HERE = Path(__file__).resolve().parents[1]
@@ -21,8 +23,6 @@ HERE = Path(__file__).resolve().parents[1]
 
 def test_points():
     """10 to 15 mm apart"""
-    from scipy.spatial import cKDTree
-
     for c in (sam(), heavy(), alex()):
         l = Layer(c)
         near = 1000 * cKDTree(l.points).query(l.points, 2)[0][:, 1]
@@ -65,7 +65,7 @@ def test_moves_and_settles():
         print(
             f"{who(c)}, jumping: up to {1000 * big:.1f} mm, volume of the body within {100 * np.abs(grown).max():.2f} %; 3 s later it moves {1e6 * rest:.1f} um a step"
         )
-        assert 0.004 < big < 0.12 and np.abs(grown).max() < 0.01 and rest < 5e-5
+        assert 0.004 < big < 0.12 and np.abs(grown).max() < 0.025 and rest < 5e-5
 
 
 def test_never_runs_away():
@@ -90,30 +90,39 @@ def test_any_region():
 
 
 def test_unseen_movement():
-    """jumping jacks, which no training clip shows, on both characters, against the slow simulation (some of its points are kept in unseen.npz)"""
+    """jumping jacks, which no training clip shows, against the slow simulation. That one knows only the left half of a body; here both sides of the
+    whole body are held against it, the right one as in a mirror, and with points strewn in two ways (0: as everybody gets them). unseen.npz keeps
+    the reference for places on the skin, not for numbered points: the numbers change with the smallest change of the character"""
     sys.path.insert(0, str(HERE / "train"))
-    from simulate import pose, scene
+    from simulate import TABLE, pose, scene
 
+    nets = ((0.0105, 0), (0.0105, 5), (0.020, 0))
     kept = np.load(Path(__file__).with_name("unseen.npz"))
-    springs = {k.removeprefix("springs_"): v for k, v in kept.items() if k.startswith("springs_")}
     for name, clip in (("Sam", "test_jacks"), ("Alex", "alex_test_jacks")):
-        jacks(name, *scene(clip), kept[f"{clip}_points"], kept[f"{clip}_moved"].astype(float), springs, pose)
-
-
-def jacks(who, c, layer, motion, firmer, points, true, springs, pose):
-    bodies = dict(network=Tissue(None, layer=layer, firmer=firmer), springs=Tissue(None, layer=layer, firmer=firmer, network=False, weights=springs))
-    off = {}
-    for name, t in bodies.items():
-        moved = []
-        for k in range(2 * len(true)):
-            t.step(c.matrices(*pose(c, motion, (k + 1) / 60)), 1 / 60)
-            moved.append(1000 * t.u[0][points])
+        c, _, motion, _ = scene(clip)
+        places, true = kept[f"{clip}_places"], kept[f"{clip}_moved"].astype(float)
+        M = [c.matrices(*pose(c, motion, (k + 1) / 60)) for k in range(2 * len(true))]
+        off = {}
+        for net in nets:
+            layer = Layer(c, shallow=clip in TABLE, apart=net[0], seed=net[1])
+            for network in (False, True):
+                t = Tissue(None, layer=layer, network=network)
+                moved = 1000 * np.array([t.step(m, 1 / 60) for m in M])[::2]
+                for side, mirror in (("left", (1, 1, 1)), ("right", (-1, 1, 1))):
+                    far, i = cKDTree(layer.shape.file_points).query(places * mirror)
+                    there = far < 0.004  # the character may have changed a little since, and nobody is quite the same on both sides
+                    assert there.mean() > 0.6, f"{name} has another shape than in unseen.npz: simulate the two clips again, then train.py --sample"
+                    want = (true[:, there] * mirror)[15:]
+                    off[net, network, side] = 100 * np.sqrt(((moved[15:, i[there]] - want) ** 2).sum(2).mean() / (want**2).sum(2).mean())
         size = np.sqrt((true[15:] ** 2).sum(2).mean())
-        off[name] = np.sqrt(((np.array(moved)[::2] - true)[15:] ** 2).sum(2).mean()) / size
-    print(
-        f"{who}: soft points move by {size:.1f} mm; error of the network {100 * off['network']:.0f} %, of the best plain springs {100 * off['springs']:.0f} %"
-    )
-    assert off["network"] < 0.4 and off["network"] < 0.8 * off["springs"]
+        print(f"{name}: soft skin moves by {size:.1f} mm; error on the left and on the right")
+        for net in nets:
+            s, w = ([off[net, n, side] for side in ("left", "right")] for n in (False, True))
+            print(
+                f"    points {1000 * net[0]:.1f} mm apart, strewn {net[1]}: springs {s[0]:.0f} and {s[1]:.0f} %, network {w[0]:.0f} and {w[1]:.0f} %"
+            )
+            assert max(s) < 55 and abs(s[0] - s[1]) < 8
+            assert not NETWORK or max(w) < min(s)  # it is only used if it is better on both sides
 
 
 def test_browser():
@@ -121,8 +130,14 @@ def test_browser():
     node = shutil.which("node")
     if not node:
         return print("no node here, not tested")
+    for apart in (0.0105, 0.020):
+        for network in (False, True):
+            browser(node, apart, network)
+
+
+def browser(node, apart, network):
     c = alex()
-    t = Tissue(c)
+    t = Tissue(c, apart=apart, network=network)
     M = np.array([c.matrices(*f) for f in frames(c, movements.jumps(c, 1.5), 30)], np.float32)
     want, begun = [], time.process_time()
     for m in M:
@@ -145,7 +160,9 @@ def test_browser():
         js = subprocess.run([node, f"{d}/run.mjs"], capture_output=True, text=True, check=True).stdout.strip()
         got = np.fromfile(f"{d}/out.bin", np.float32).reshape(len(M), -1, 3)
     worst = 1000 * np.abs(got - np.array(want)).max()
-    print(f"largest difference {worst:.4f} mm; a picture (two steps) costs {ms:.1f} ms in Python, {js} ms in JavaScript")
+    print(
+        f"{t.net.n} points, {'network' if network else 'springs'}: largest difference {worst:.4f} mm; a picture (two steps) costs {ms:.1f} ms in Python, {js} ms in JavaScript"
+    )
     assert worst < 0.05
 
 

@@ -78,9 +78,22 @@ export class Tissue {
   constructor(buffer, quick = true) {
     const d = (this.d = read(buffer));
     const n = (this.n = d.shape.a[0]);
+    const table = (k) => new Float32Array(k);
+    this.fix = table(n * 3);
+    this.m = new Float64Array(n * 12);
+    this.moved = table(n * 3);
+    this.skin = table((d.lay_at.length - 1) * 3);
+    this.offset = table(d.one.length * 3);
+    this.network = 'w_out' in d; // without it every point is a spring of its own
+    if (this.network) this.connect(quick, table);
+    this.clear();
+  }
+
+  /** the tables of the network, for the quick loops */
+  connect(quick, table) {
+    const { d, n } = this;
     const f = (this.f = d.shape.w_near[1]);
     const m = d.down_at.length - 1;
-    const table = (k) => new Float32Array(k);
     this.seen = table(n * 21);
     this.h = table(n * f);
     this.h3 = table(n * 3 * f);
@@ -89,7 +102,6 @@ export class Tissue {
     this.c = table(m * f);
     this.c3 = table(m * 3 * f);
     this.e = table(m * f);
-    this.fix = table(n * 3);
     this.first = { w_far1: tile(d.w_far1_start, m), w_far2: tile(d.w_far2_start, m), w_near: tile(d.w_near_start, n) };
     const busy = {};
     for (const k of ['seen', 'h', 'h3', 'g', 'up', 'c', 'c3', 'e']) busy[k] = this[k];
@@ -97,11 +109,6 @@ export class Tissue {
     for (const k of fixed) busy[`d.${k}`] = d[k];
     this.do = (quick && fast(busy, f)) || { dense, thin, positive };
     for (const [k, v] of Object.entries(this.do.arrays ?? {})) k.startsWith('d.') ? (d[k.slice(2)] = v) : (this[k] = v);
-    this.m = new Float64Array(n * 12);
-    this.moved = table(n * 3);
-    this.skin = table((d.lay_at.length - 1) * 3);
-    this.offset = table(d.one.length * 3);
-    this.clear();
   }
 
   /** forget the past, after a cut */
@@ -138,7 +145,7 @@ export class Tissue {
 
   /** one step of 1/60 s; pull in g, in the axes of the skin */
   advance(pull) {
-    const { d, n, seen } = this;
+    const { d, n, seen, network } = this;
     const [u, u1, u2] = this.u;
     const [f1, f2] = this.pull;
     const next = u2; // the oldest is not needed any more once it has been looked at
@@ -148,6 +155,7 @@ export class Tissue {
       const s = i * 21;
       for (let q = 0; q < 3; q++, k++) {
         base[k] = d.a[k] * u[k] + d.b[k] * u1[k] + d.c[k] * pull[k];
+        if (!network) continue;
         seen[s + q] = u[k] / z;
         seen[s + 3 + q] = (u[k] - u1[k]) / z;
         seen[s + 6 + q] = (u1[k] - u2[k]) / z;
@@ -157,11 +165,11 @@ export class Tissue {
         seen[s + 18 + q] = f2[k];
       }
     }
-    const fix = this.correct();
+    const fix = network && this.correct();
     for (let i = 0, k = 0; i < n; i++) {
       const half = 0.5 * d.most[i]; // free up to half of the way it can go, then more and more slowly
       for (let q = 0; q < 3; q++, k++) {
-        const v = base[k] + (fix[k] - d.still[k]) * d.size[i];
+        const v = network ? base[k] + (fix[k] - d.still[k]) * d.size[i] : base[k];
         const over = Math.abs(v) - half;
         next[k] = over > 0 ? Math.sign(v) * half * (1 + Math.tanh(over / half)) : v;
       }
