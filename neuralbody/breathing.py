@@ -72,47 +72,53 @@ class Chest:
         return out
 
     def fields(self):
-        """how the skin follows a small swing of the ribs, and a push of the belly; each made so that it adds exactly one cubic metre for 1"""
+        """how the skin follows the ribs and the belly, worked out once for eleven fillings of the lungs"""
         s = self.shape
         x, n = s.points, s.normal
-        e = 1e-3
         ribs = self.rib[:10].reshape(-1, 3)
         both = np.concatenate((ribs, ribs * [-1, 1, 1]))
         tree = cKDTree(both * [1, 1.0, 1])
         d, i = tree.query(x, 12)
         w = np.exp(-((d / (d[:, :1] + 0.02)) ** 2))
         w /= w.sum(1, keepdims=True)
-        out = {}
-        y = s.up
         top, low = self.levels[0], self.levels[9]
         cover = self.on_trunk * ramp(x[:, 1], low - 0.07 * s.scale, low + 0.02) * (1 - ramp(x[:, 1], top, top + 0.09 * s.scale))
-        for name, a, b in (("pump", e, 0), ("bucket", 0, e)):
-            move = ((self.turned(a, b) - self.rib)[:10] / e).reshape(-1, 3)
+
+        def ride(pump, bucket):
+            """how the skin follows ribs that turned so far"""
+            move = (self.turned(pump, bucket) - self.rib)[:10].reshape(-1, 3)
             move = np.concatenate((move, move * [-1, 1, 1]))
             v = np.einsum("nk,nka->na", w, move[i])
             across = (v * n).sum(1, keepdims=True) * n
-            out[name] = (across + 0.35 * (v - across)) * cover[:, None]  # the skin slides on the ribs
-        z0, z1 = np.interp(y, s.levels, s.back), np.interp(y, s.levels, s.front)
-        ahead = (x[:, 2] - z0) / np.maximum(z1 - z0, 1e-6)
-        belly = self.on_trunk * ramp(y, 0.02, 0.20) * (1 - ramp(y, 0.44, 0.60)) * ramp(ahead, 0.25, 0.75)
-        out["belly"] = belly[:, None] * (n * [0.8, 0.1, 1] + [0, -0.05, 0])
-        self.gain = {k: float(((v * n).sum(1) * s.area).sum()) for k, v in out.items()}  # cubic metres for 1
-        self.field = out
+            return (across + 0.35 * (v - across)) * cover[:, None]  # the skin slides on the ribs
 
-    def split(self, air):
-        """air -> pump and bucket (radians) and metres the belly comes out"""
-        s = self.size
-        full = np.clip(air / (FULL * s), 0, 1.2)
-        ribs = air * (RIBS_SHARE + 0.05 * ramp(full, 0.15, 1.0))
-        # how far pump and bucket turn against each other: 0.8 at rest, 4 in a full breath
-        more = 0.8 + 3.2 * ramp(full, 0.18, 1.0)
-        bucket = ribs / (self.gain["bucket"] + more * self.gain["pump"])
-        return more * bucket, bucket, (air - ribs) / self.gain["belly"]
+        z0, z1 = np.interp(s.up, s.levels, s.back), np.interp(s.up, s.levels, s.front)
+        ahead = (x[:, 2] - z0) / np.maximum(z1 - z0, 1e-6)
+        belly = self.on_trunk * ramp(s.up, 0.02, 0.20) * (1 - ramp(s.up, 0.44, 0.60)) * ramp(ahead, 0.25, 0.75)
+        out = belly[:, None] * (n * [0.8, 0.1, 1] + [0, -0.05, 0])
+        # a table over the air in the lungs: ribs and belly so far out that the closed skin has grown by exactly this much
+        self.steps = np.linspace(0, 1.25, 11) * FULL * self.size
+        self.table, self.pose = np.zeros((len(self.steps), len(x), 3), np.float32), np.zeros((len(self.steps), 3))
+        nothing = volume(x, s.faces)
+        grown = lambda o: volume(x + o, s.faces) - nothing
+        bucket, far = 0.03, 0.005
+        for k, air in enumerate(self.steps[1:], 1):
+            full = air / (FULL * self.size)
+            share = RIBS_SHARE + 0.05 * ramp(full, 0.15, 1.0)
+            more = 0.8 + 3.2 * ramp(full, 0.18, 1.0)  # pump against bucket: 0.8 at rest, 4 in a full breath
+            for _ in range(12):
+                bucket *= np.clip(share * air / grown(ride(more * bucket, bucket)), 0.5, 2)
+            chest = ride(more * bucket, bucket)
+            for _ in range(8):
+                far *= np.clip((air - share * air) / (grown(chest + far * out) - share * air), 0.5, 2)
+            self.table[k], self.pose[k] = chest + far * out, (more * bucket, bucket, far)
 
     def set(self, air):
-        self.air = float(air)
-        self.pump, self.bucket, self.out = self.split(self.air)
-        self.offset = self.pump * self.field["pump"] + self.bucket * self.field["bucket"] + self.out * self.field["belly"]
+        self.air = float(np.clip(air, 0, self.steps[-1]))
+        t = self.air / self.steps[1]
+        k = min(int(t), len(self.steps) - 2)
+        self.pump, self.bucket, self.out = self.pose[k] + (t - k) * (self.pose[k + 1] - self.pose[k])
+        self.offset = self.table[k] + np.float32(t - k) * (self.table[k + 1] - self.table[k])
         self.down = None
         return self.offset
 
@@ -142,8 +148,9 @@ class Chest:
         side = r[:, RIB_POINTS // 2, 1]  # how high the sides of the ribs are
         order = np.argsort(side)
         half, front, back = r[:, :, 0].max(1), r[:, :, 2].max(1), self.back
-        half[10:] = half[9]  # below the tenth rib the diaphragm still goes down along the same wall
-        front[10:] = front[9]
+        back = back.copy()
+        for q in (half, front, back):
+            q[9:] = q[8]  # below the ninth rib the lung slides down along the same wall
         out = []
         for m, dome in ((1, 0.0), (-1, 0.012)):  # the right side of the diaphragm stands higher, on the liver
             low = self.levels[8] + (0.008 + dome) * s.scale
@@ -153,9 +160,9 @@ class Chest:
                 u = k / rings
                 h = low + (top - low) * u - down * (1 - u) ** 3
                 b, z0, z1 = (np.interp(h, side[order], q[order]) for q in (half, back, front))
-                wall = 0.012 * s.scale
+                wall = 0.005 * s.scale
                 b, z0, z1 = b - wall, z0 + wall, z1 - wall
-                inner = 0.022 * s.scale + (0.016 * s.scale if m > 0 else 0.004 * s.scale) * np.exp(
+                inner = 0.014 * s.scale + (0.018 * s.scale if m > 0 else 0.005 * s.scale) * np.exp(
                     -(((u - 0.3) / 0.25) ** 2)
                 )  # room for the heart, more on the left
                 close = np.sqrt(max(1 - max(0, (u - 0.72) / 0.28) ** 2, 0.02))  # the tip is round
@@ -189,7 +196,7 @@ class Chest:
         if self.down is None:
             self.lungs()
         low = self.levels[8] + 0.012 * s.scale
-        b, z0, z1 = self.half[8] - 0.012 * s.scale, self.back[8], self.front[8] - 0.012 * s.scale
+        b, z0, z1 = self.half[8] - 0.005 * s.scale, self.back[8], self.front[8] - 0.005 * s.scale
         a = np.arange(sides) * 2 * np.pi / sides
         P = [[0, low - self.down, 0.5 * (z0 + z1)]]
         for k in range(1, rings + 1):

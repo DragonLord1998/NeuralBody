@@ -99,9 +99,8 @@ class Muscles:
         self.over = np.flatnonzero((self.a != self.b) & (np.r_[False, np.diff(self.of) == 0] & np.r_[np.diff(self.of) == 0, False]))
         # which holds move with which joint, and how much
         under = self.dynamics.under[1:]
-        t = under[:, self.a].astype(
-            float
-        )  # joints x holds. A rope on a wheel pushes through the middle of the wheel: only its far end turns the joint
+        # joints x holds. A rope on a wheel pushes through the middle of the wheel: only its far end turns the joint
+        t = under[:, self.a].astype(float)
         least = np.minimum.reduceat(t, self.start, axis=1)[:, self.of]
         self.moves = t - least  # what the whole muscle has in common does not turn the joint
         self.way_joint = np.array([JOINTS.index(j) for j, _, _ in WAYS])
