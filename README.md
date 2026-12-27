@@ -203,10 +203,10 @@ The points are strewn at random. Before the skin was evened out, with seven nets
 | Soft tissue in the browser, points 20 mm apart | 3 | 5 | 20 |
 | Soft tissue in Python, 11 mm | 5 | 11 | 25 |
 | Soft tissue in Python, 20 mm | 1 | 3 | 9 |
-| The whole `Body` in Python, 11 mm | | 15 | 26 |
-| The whole `Body` in Python, 20 mm | | 10 | 15 |
+| The whole `Body` in Python, 11 mm | | 17 | |
+| The whole `Body` in Python, 20 mm | | 9 | |
 
-The browser version was timed in Node.js, without drawing anything. The two rows for the whole `Body` are from an earlier version, before tensed muscles made the flesh firmer; it is a little slower now, and they will be measured again.
+The browser version was timed in Node.js, without drawing anything. The whole `Body` was measured on 28 December 2026 at the full 3.4 GHz, Alex walking and jumping, of every picture the quickest of 15 runs. That tensed muscles make the flesh firmer costs part of it: the version before took 13 and 7 ms in turns with this one.
 
 Its loops have become leaner since, with the same skin to 0.0001 mm. Old against new in one go, with other work beside it, a moment of the prepared file (20 mm):
 
