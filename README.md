@@ -93,10 +93,10 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | After fifteen minutes at 80 % | 40 breaths a minute of 2.1 litres, 17 of 0.6 two minutes later, calm again after five |
 | Fifteen minutes at 80 % | 168 beats, core 37.9 °C, 0.35 litres of sweat an hour |
 | Pressed skin is back after | 1.2 s, 2.4 s in the cold (measured on people: 1.0 to 1.2 s, 2.9 s) |
-| Soft tissue, jumping | up to 91 mm on Alex, 28 mm on the heavier Sam; 3 s after landing it moves by less than 0.01 mm a step |
-| Volume of the whole body while soft parts swing (jumping) | within 0.9 % on Alex, 0.6 % on the heavier Sam |
+| Soft tissue, jumping | up to 87 mm on Alex, 28 mm on the heavier Sam; 3 s after landing it moves by less than 0.01 mm a step |
+| Volume of the whole body while soft parts swing (jumping) | within 0.8 % on Alex, 0.5 % on the heavier Sam |
 | Skin that turns over in a jump | at most 6 of 42,447 faces on Alex, none on the heavier Sam; 71 and 2 if the skin is not evened out |
-| Standing still | the chest hangs 17 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
+| Standing still | the chest hangs 16 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
 | Python and browser version | the same to 0.01 mm; with the breath, from a prepared file, to 0.1 mm |
 | A web page in Chromium on the laptop below, with `createFlesh` and nothing drawn | 60 pictures a second; 9 ms for each of the thirty moments a second in the worker, 1 ms a picture on the page, ready after 0.3 s |
 
@@ -105,11 +105,11 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | | Springs alone | With the network |
 | --- | --- | --- |
 | Sam, jumping jacks | 44 and 44 % | 30 and 29 % |
-| Heavier Sam, running | 37 and 38 % | 25 and 26 % |
-| Alex, jumping jacks | 43 and 43 % | 22 and 25 % |
-| Alex, running | 47 and 47 % | 23 and 25 % |
+| Heavier Sam, running | 37 and 38 % | 24 and 26 % |
+| Alex, jumping jacks | 43 and 43 % | 22 and 26 % |
+| Alex, running | 47 and 47 % | 23 and 26 % |
 | Sam, jumping jacks, points 20 mm apart | 46 and 45 % | 37 and 33 % |
-| Alex, jumping jacks, points 20 mm apart | 45 and 45 % | 26 and 32 % |
+| Alex, jumping jacks, points 20 mm apart | 46 and 46 % | 24 and 28 % |
 
 The widths over which the skin is evened out (20 mm where flesh is firm, 50 mm where it hangs) were chosen on these same clips, and on the walk and the jump below; the network itself has not seen them.
 
