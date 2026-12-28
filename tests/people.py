@@ -12,7 +12,8 @@ from unittest import SkipTest
 import nce
 import numpy as np
 from neuralbody import example
-from neuralbody.flesh import total
+from neuralbody.flesh import APART, total
+from neuralbody.layer import Layer
 from neuralbody.variant import vary
 
 
@@ -40,14 +41,35 @@ def flesh_file(c):
     raise AssertionError(f"no file in flesh/ is for the {name}.glb of this engine: python -m neuralbody prepare it")
 
 
-def head(path):
-    """what a flesh file says about itself, and its sums of points"""
+def opened(path):
+    """what a flesh file says about itself, all of it, and where the numbers begin"""
     data = gzip.decompress(Path(path).read_bytes())
     end = data.index(b"\n") + 1
-    about = json.loads(data[:end])
+    return json.loads(data[:end]), data, end
+
+
+def head(path):
+    """what a flesh file says about itself, and its sums of points"""
+    about, data, end = opened(path)
     kind, at, shape = about["arrays"]["sum"][:3]
     assert kind == "f"
     return about, np.frombuffer(data, "<f4", int(np.prod(shape)), end + at).reshape(shape)
+
+
+@functools.lru_cache
+def strewn(c):
+    """which way the points are strewn in its file. Files made before 28 December 2026 do not say it: then it is the one that gives the same points"""
+    about, data, end = opened(flesh_file(c))
+    if "strewn" in about:
+        return about["strewn"]
+    kind, at, shape = about["arrays"]["x"][:3]
+    assert kind == "f"
+    x = np.frombuffer(data, "<f4", int(np.prod(shape)), end + at).reshape(shape)
+    for seed in range(4):
+        mine = Layer(c, apart=APART, seed=seed).file_points
+        if mine.shape == x.shape and np.abs(mine - x).max() < 1e-4:
+            return seed
+    raise AssertionError(f"{flesh_file(c).name}: its points are strewn in no way that `prepare` tries")
 
 
 def full_pace():

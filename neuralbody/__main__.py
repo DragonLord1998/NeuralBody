@@ -12,6 +12,7 @@ def main():
     p.add_argument("character", help="a .glb with a skeleton and weights")
     p.add_argument("--out", help="where to put it; next to the character if left out")
     p.add_argument("--apart", type=float, default=None, help="metres between the points of the soft layer, 0.020 if left out; smaller is slower")
+    p.add_argument("--strewn", type=int, default=None, help="which way to strew them, a number train/strew.py found; the calmest of four if left out")
     a = a.parse_args()
 
     import nce
@@ -19,7 +20,7 @@ def main():
     from .flesh import APART, save
 
     out, start = Path(a.out or Path(a.character).with_suffix(".flesh")), time.time()
-    save(nce.load(a.character), out, a.apart or APART)
+    save(nce.load(a.character), out, a.apart or APART, a.strewn)
     print(f"{out}: {out.stat().st_size / 1000:.0f} kB, {time.time() - start:.0f} s")
 
 

@@ -13,6 +13,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] Whoever sits or lies is carried by what is under them
 - [x] All of it in a worker of its own, on a page
 - [x] Soft tissue for the fuller Alex; the page finds the right file by itself, for the character before as well
+- [x] The file of the fuller Alex is strewn the way that comes nearest to the simulation: 34 and 33 % off on the two sides instead of 33 and 42
 - [x] Contact: chest, hips and seat give way to the character's own arms, the floor, furniture and carried things, keep their volume and come back (a page has to say what there is)
 - [x] Contact lies still on whoever rests, tested with moments from the flat of NeuralStudio; a cushion presses only lightly, and nothing presses further than flesh can give way
 
@@ -22,6 +23,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 
 ## Next
 
+- [ ] Teach springs and network anew with simulations of the present Alex, and with many ways to strew the points, so that it does not depend on luck. One number of a place (how soft it is further down the limb) must then keep its sign in the mirrored half of the training; so far it is turned round there
 - [ ] The character's own hands press in as well: tried, and not good enough yet. Folded hands lie deeper than flesh can give way, so the movement has to keep them out first
 - [ ] Arms that keep clear of the side of the chest: where ribs are near, flesh cannot give way (the movement has to change)
 - [ ] Only one file for Alex again, once nobody loads the character from before any more

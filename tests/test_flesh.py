@@ -11,7 +11,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).parent))
-from people import alex, flesh_file, frames, head, need_node, run, sam
+from people import alex, flesh_file, frames, head, need_node, run, sam, strewn
 
 from neuralbody import flesh, movements
 from neuralbody.breath import Breath
@@ -63,7 +63,7 @@ def test_page():
         print(done.stdout.rstrip(), done.stderr[-2000:])
         assert done.returncode == 0
         got = 1000 * np.fromfile(d / "offsets.bin", np.float32).reshape(len(M), -1, 3)
-    t = flesh.calmest(c, flesh.APART)  # the points strewn as they are in the file
+    t = flesh.calmest(c, flesh.APART, strewn=strewn(c))  # the points strewn as they are in the file
     t.soften(1.6)
     k = flesh.Chest(c)
     way = k.set(0.4e-3)
@@ -107,7 +107,7 @@ def test_muscles_on_a_page():
             shutil.copy(flesh_file(c), d / f"{who}.flesh")
             m = Muscles(c)
             order = np.argsort(m.shape.first)
-            t = flesh.calmest(c, flesh.APART)
+            t = flesh.calmest(c, flesh.APART, strewn=strewn(c))
             above = cKDTree(m.shape.points).query(t.layer.points)[1]
             s = m.shape
             front = (s.up[above] > 0.55) & (s.up[above] < 0.85) & (t.layer.points[:, 2] > s.joint["chest"][2])

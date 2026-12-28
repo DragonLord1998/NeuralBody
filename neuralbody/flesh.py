@@ -21,6 +21,7 @@ from .relief import relief
 from .shape import SEGMENTS
 from .tissue import Tissue, pack, small
 
+SOON = 5e-5  # metres from picture to picture: calmer than that nobody can see
 APART = 0.020  # metres between the points of the soft layer: with 0.0105 it looks hardly better and takes a page twice as long
 WAYS = 3  # the skin over all depths of breath is a mixture of so many ways to move, within 0.13 mm
 STIRS = 1e-4  # metres: what the deepest breath moves less than that stays where it is
@@ -111,35 +112,41 @@ def total(points):
     return np.array([points[a:b].mean(0) if b > a else np.zeros(3) for a, b in zip(ends, ends[1:])])
 
 
-def calmest(c, apart, tries=4, soon=5e-5):
-    """The points of the soft layer are strewn by chance, and with the wide gaps of a page it depends on them how soon the network lets flesh come to
-    rest. So a few ways to strew them are tried, until three seconds after a shaking nothing moves by more than `soon` metres from picture to picture"""
+def restless(c, tissue):
+    """metres by which its skin still moves from picture to picture, three seconds after a shaking"""
     turns, hips = movements.stand(c).on(c, 0)
     places = c.places(turns, hips)
     up = lambda y: c.matrices(turns, places + [0, y, 0])
+    for k in range(60):
+        tissue.step(up(0.05 * np.sin(4 * np.pi * k / 30)), 1 / 30)
+    seen = [tissue.step(up(0), 1 / 30).copy() for _ in range(90)][-15:]
+    return max(float(np.linalg.norm(b - a, axis=1).max()) for a, b in zip(seen, seen[1:]))
+
+
+def calmest(c, apart, tries=4, strewn=None):
+    """The points of the soft layer are strewn by chance, and with the wide gaps of a page it depends on them how soon the network lets flesh come to
+    rest. So a few ways to strew them are tried, until one is calm enough. strewn: the number of the way to take, if somebody knows a good one"""
     best = (np.inf, None)
-    for seed in range(tries):
+    for seed in range(tries) if strewn is None else [strewn]:
         t = Tissue(c, layer=Layer(c, apart=apart, seed=seed))
-        for k in range(60):
-            t.step(up(0.05 * np.sin(4 * np.pi * k / 30)), 1 / 30)
-        seen = [t.step(up(0), 1 / 30).copy() for _ in range(90)][-15:]
-        moves = max(float(np.linalg.norm(b - a, axis=1).max()) for a, b in zip(seen, seen[1:]))
+        t.strewn = seed
+        moves = restless(c, t)
         if moves < best[0]:
             best = moves, t
-        if moves < soon:
+        if moves < SOON:
             break
     best[1].clear()
     return best[1]
 
 
-def prepare(character, apart=APART):
+def prepare(character, apart=APART, strewn=None):
     """-> the bytes of the file"""
     c = character
-    tissue = calmest(c, apart)
+    tissue = calmest(c, apart, strewn=strewn)
     pull, names = muscles(c, tissue)
     arrays = tissue.arrays() | breath(c) | zones(c) | pull | dict(sum=total(c.file_points))
-    return gzip.compress(pack(arrays, bones=c.names, zones=ZONES, **names), 9, mtime=0)
+    return gzip.compress(pack(arrays, bones=c.names, zones=ZONES, strewn=tissue.strewn, **names), 9, mtime=0)
 
 
-def save(character, path, apart=APART):
-    Path(path).write_bytes(prepare(character, apart))
+def save(character, path, apart=APART, strewn=None):
+    Path(path).write_bytes(prepare(character, apart, strewn))
