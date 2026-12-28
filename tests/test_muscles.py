@@ -249,6 +249,31 @@ def test_as_thick_as_in_people():
         assert np.abs(gone).max() < 0.02, "it gets rounder, not bigger"
 
 
+def test_nothing_rises_in_a_bent_elbow():
+    """on the inside of a bent elbow skin lies on skin. A biceps that pulls draws its meat away from there, which once left a dent"""
+    turn = lambda a: Rotation.from_rotvec([np.radians(a), 0, 0]).as_matrix()
+    for c in (sam(), alex()):
+        m = Muscles(c)
+        s, inside = m.shape, m.fold[:, 0] > 0.8
+        assert m.bends[0][0] == "forearm_l" and inside.sum() > 10
+        said = []
+        for bent in (0, 30, 100):
+            turns = nce.motion.spread(
+                c, {f"{r}_{q}": turn(-bent * (r != "upper_arm")) @ m.hang(q) for q in "lr" for r in ("upper_arm", "forearm", "hand")}
+            )
+            m.clear()
+            for _ in range(40):
+                up = m.step(turns, c.places(turns), 1 / 30, effort={"upper_arm_l": 1, "forearm_l": 1})
+            arm = s.segment == SEGMENTS.index("upper_arm_l")
+            said.append((m.folded[0], 1000 * np.abs(up[inside]).max(), 1000 * up[arm].max()))
+        print(
+            f"{who(c)}: "
+            + "; ".join(f"bent by {b} degrees the skin inside moves {i:.1f} mm, on the arm {a:.1f}" for b, (_, i, a) in zip((0, 30, 100), said))
+        )
+        assert said[0][0] == said[1][0] == 0 and said[2][0] > 0.95, "only where it is bent far"
+        assert said[2][1] < 1 and said[2][2] > 2
+
+
 def round_it(points, faces, at, way):
     """how far it is round a closed skin where a plane cuts it"""
     s = ((points - at) @ way)[faces]

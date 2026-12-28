@@ -128,6 +128,7 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Muscles of somebody who sits, leans back or lies, the most tensed one of the seat, the back and the thighs | 2 to 5, 2 to 12 and 2 to 5 %; if only the feet carried, 100, 13 and 100 % |
 | Who rests, found from the movement alone | in the 120 movements of NeuralMotion, on Alex and on Sam, the 31 that sit or lie, and none of the 89 others |
 | Skin above muscles and tendons (squats, curls, twists, bends, walking) | 7.2 mm down to 14.1 mm up |
+| Inside of an elbow bent by 100 degrees while the arm pulls | the skin moves by less than 1 mm there, by 9 mm on the upper arm: on the inside of a bent elbow or knee skin lies on skin, and nothing rises |
 | Skin above muscles of somebody who stands relaxed | does not move at all; when an engine lets them shift their weight or look about, up to 0.7 mm on Alex, 0.4 mm on Sam |
 | Air breathed in, against growth of the closed skin and of the lungs | 0.5, 1.5 and 2.6 litres: within 0.2 % on all three |
 | Quiet breath | 15 a minute, 0.5 litres, diaphragm 13 to 24 mm, skin 6 to 8 mm |

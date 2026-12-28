@@ -559,6 +559,15 @@ export class Muscles {
       lift[o] = sum < FLAT && sum > -FLAT ? (most / 0.015) * sum : most * Math.tanh(sum / 0.015); // most points hardly move
     }
     for (let k = 0; k < cord_at.length; k++) lift[cord_at[k]] += cord_by[k] * cords[cord_of[k]];
+    // the insides of elbows and knees: nothing rises there while they are bent. Files made before 28 December 2026 do not know them
+    if (d.fold_at) {
+      const { R } = this;
+      const folded = Array.from(d.fold_part, (part, k) => {
+        const [i, j, q] = [9 * part, 9 * d.part_up[part], k % 2]; // elbow, knee: along the x and the y axis of the common pose
+        return ramp(-(R[i + q] * R[j + q] + R[i + 3 + q] * R[j + 3 + q] + R[i + 6 + q] * R[j + 6 + q]), -0.75, 0.1);
+      });
+      for (let k = 0; k < d.fold_at.length; k++) lift[d.fold_at[k]] *= 1 - d.fold_by[k] * folded[d.fold_of[k]];
+    }
   }
 }
 

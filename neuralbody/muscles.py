@@ -23,6 +23,7 @@ SOON = 0.22  # how thick a muscle is grows quickly with the first quarter of its
 ASIDE, BEYOND = 1.3, 2.2
 NET = 0.008  # metres: nothing narrower can be seen on a skin whose points lie about a centimetre apart
 EASES = 0.1  # seconds in which the flesh above goes along with a muscle that gets firm
+CROOK = 0.050  # metres along the limb: so near to the inside of a bent elbow or knee nothing rises, there skin lies on skin
 SLACK = 0.03  # a tendon shows when it is pulled so much harder than in relaxed standing
 RINGS = 5  # places along a muscle where its thickness reaches the skin
 TRUNK = ("hips", "spine", "chest")
@@ -130,7 +131,7 @@ class Muscles:
         self.meat_stand = np.maximum(self.meat_long, 0.55 * self.fibre)
         made = np.swapaxes(c.made, 1, 2)
         P, _, line = self.ways(made, c.file_joints)
-        self.active = np.full(n, TONE)
+        self.active, self.folded = np.full(n, TONE), np.zeros(4)
         self.guess = None
         self.length = self.short(line, np.zeros(n))
         self.usual = self.length.copy()
@@ -299,6 +300,11 @@ class Muscles:
                 held = dict(zip(JOINTS, self.dynamics.held))
                 effort = {j: v * (1 - held.get(j, 0)) for j, v in effort.items()}
         P, f, line = self.ways(turns, places)
+        # 0 to 1 for elbows and knees, from half bent to a right angle and a little more
+        limb = lambda r: (
+            turns[self.bone[self.part[r]]] @ np.array([0, -1.0, 0] if r[:4] in ("shin", "thig") else [1.0 if r[-1] == "l" else -1.0, 0, 0])
+        )
+        self.folded = np.array([ramp(-(limb(r) @ limb(ABOVE[r])), -0.75, 0.1) for r, _ in self.bends])
         L, w = self.lever(turns, places, P, f)
         need = np.einsum("na,na->n", w, torque[self.way_joint])
         long = 1 + (line - self.line) / np.maximum(self.meat_stand, self.fibre)
@@ -362,7 +368,8 @@ class Muscles:
         up += self.round @ (1 - np.exp(-self.taut / SOON))
         up = np.where(up > 0, 0.015 * np.tanh(up / 0.015), 0.008 * np.tanh(up / 0.015))  # where a muscle gets thin its neighbours move in
         f = np.maximum((self.pull / self.strong - self.calm)[self.cord_of] - SLACK, 0)
-        return up + self.cords @ (1.25 * f / (f + 0.25))
+        up = up + self.cords @ (1.25 * f / (f + 0.25))
+        return up * (1 - (self.fold * self.folded).max(1))
 
     def spread_out(self, P):
         """how the skin follows, worked out once in the pose of the file. What a muscle gains in thickness the skin above gains in room: exactly
@@ -436,6 +443,16 @@ class Muscles:
         one = csr_matrix((np.ones(self.n * RINGS), (np.arange(self.n * RINGS), np.repeat(np.arange(self.n), RINGS))), (self.n * RINGS, self.n))
         T = self.thick = csr_matrix(self.map @ one)  # metres for every square metre a muscle gets thicker; its rings all do the same
         self.firmness = csr_matrix(T.multiply(1 / np.maximum(np.asarray(T.sum(1)), 1e-9)))
+        # the insides of elbows and knees. A muscle that gets short draws its meat away from them, and what is left has no room between the two limbs
+        self.bends = [(f"{r}_{q}", way) for q in "lr" for r, way in (("forearm", 1), ("shin", -1))]
+        self.fold = np.zeros((len(x), len(self.bends)))
+        for k, (r, way) in enumerate(self.bends):
+            up, side = ABOVE[r], np.array([0, 0, way])
+            along = s.joint[NEXT[r[:-2]] + r[-2:]] - s.joint[up]
+            on = np.isin(name[s.segment], [r, up])
+            t = (s.points - s.joint[r]) @ along / np.linalg.norm(along)
+            self.fold[:, k] = on * np.exp(-0.5 * (t / (CROOK * s.scale)) ** 2) * ramp(s.normal @ side, -0.3, 0.5)
+        self.fold[self.fold < 0.02] = 0
         # cords
         rows, cols, vals, self.cord_of, self.cord_name = [], [], [], [], []
         for q in "lr":

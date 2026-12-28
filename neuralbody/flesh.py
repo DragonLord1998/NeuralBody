@@ -71,6 +71,8 @@ def muscles(c, tissue):
     a |= dict(thick_many=byte(np.bincount(row, minlength=len(order))), thick_of=byte(col), thick_by=small(by))
     a |= dict(round_many=byte(np.diff(turn.indptr)), round_of=byte(turn.indices), round_by=small(turn.data))
     a |= dict(cord_muscle=byte(m.cord_of), cord_at=cords.row.astype(int), cord_of=byte(cords.col), cord_by=small(cords.data))
+    at, of = np.nonzero(m.fold[order])
+    a |= dict(fold_at=at.astype(int), fold_of=byte(of), fold_by=small(m.fold[order][at, of]), fold_part=byte([m.part[r] for r, _ in m.bends]))
     a |= dict(rides=byte(s.bones[np.arange(len(order)), s.weights.argmax(1)][order]))  # the bone every point goes with most
     assert len(c.names) < 256
     return a | firms(tissue, m), dict(muscles=m.names, parts=SEGMENTS)
