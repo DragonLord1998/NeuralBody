@@ -11,9 +11,11 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 
+from . import movements
 from .blood import ZONES
 from .breathing import Chest
 from .circulation import Circulation
+from .layer import Layer
 from .muscles import Muscles
 from .shape import SEGMENTS
 from .tissue import Tissue, pack, small
@@ -95,10 +97,31 @@ def total(points):
     return np.array([points[a:b].mean(0) if b > a else np.zeros(3) for a, b in zip(ends, ends[1:])])
 
 
+def calmest(c, apart, tries=4, soon=5e-5):
+    """The points of the soft layer are strewn by chance, and with the wide gaps of a page it depends on them how soon the network lets flesh come to
+    rest. So a few ways to strew them are tried, until three seconds after a shaking nothing moves by more than `soon` metres from picture to picture"""
+    turns, hips = movements.stand(c).on(c, 0)
+    places = c.places(turns, hips)
+    up = lambda y: c.matrices(turns, places + [0, y, 0])
+    best = (np.inf, None)
+    for seed in range(tries):
+        t = Tissue(c, layer=Layer(c, apart=apart, seed=seed))
+        for k in range(60):
+            t.step(up(0.05 * np.sin(4 * np.pi * k / 30)), 1 / 30)
+        seen = [t.step(up(0), 1 / 30).copy() for _ in range(90)][-15:]
+        moves = max(float(np.linalg.norm(b - a, axis=1).max()) for a, b in zip(seen, seen[1:]))
+        if moves < best[0]:
+            best = moves, t
+        if moves < soon:
+            break
+    best[1].clear()
+    return best[1]
+
+
 def prepare(character, apart=APART):
     """-> the bytes of the file"""
     c = character
-    tissue = Tissue(c, apart=apart)
+    tissue = calmest(c, apart)
     pull, names = muscles(c, tissue)
     arrays = tissue.arrays() | breath(c) | zones(c) | pull | dict(sum=total(c.file_points))
     return gzip.compress(pack(arrays, bones=c.names, zones=ZONES, **names), 9, mtime=0)

@@ -240,7 +240,8 @@ for (const who of ['alex', 'sam']) {
     sorted && drips.length > 3 && drips.length <= 20 && drips.every(({ at }) => x[3 * at + 1] > lowest + 0.01),
     `${falls.toFixed(0)} g a second at ${drips.length} places`,
   );
-  go({ streams: [] }, 3);
+  // four seconds: water passes three points of the skin in a step, and on Alex it runs over the fine strip of the suit between the legs and down both
+  go({ streams: [] }, 4);
   const over = Math.max(...film);
   check('turned off, what does not cling runs off', over < 40 && part(chest) > 0.8, `${over.toFixed(0)} g/m2 at most`);
   go({ streams: [] }, 5);

@@ -18,7 +18,7 @@ from neuralbody import flesh, movements
 from neuralbody.breath import Breath
 from neuralbody.muscles import Muscles
 from neuralbody.shape import SEGMENTS
-from neuralbody.tissue import Tissue, firmer
+from neuralbody.tissue import firmer
 
 HERE = Path(__file__).resolve().parents[1]
 
@@ -72,7 +72,7 @@ def test_page():
         print(done.stdout.rstrip(), done.stderr[-2000:])
         assert done.returncode == 0
         got = 1000 * np.fromfile(d / "offsets.bin", np.float32).reshape(len(M), -1, 3)
-    t = Tissue(c, apart=flesh.APART)
+    t = flesh.calmest(c, flesh.APART)  # the points strewn as they are in the file
     t.soften(1.6)
     k = flesh.Chest(c)
     way = k.set(0.4e-3)
@@ -116,7 +116,7 @@ def test_muscles_on_a_page():
             shutil.copy(HERE / "flesh" / f"{who}.flesh", d)
             m = Muscles(c)
             order = np.argsort(m.shape.first)
-            t = Tissue(c, apart=flesh.APART)
+            t = flesh.calmest(c, flesh.APART)
             above = cKDTree(m.shape.points).query(t.layer.points)[1]
             s = m.shape
             front = (s.up[above] > 0.55) & (s.up[above] < 0.85) & (t.layer.points[:, 2] > s.joint["chest"][2])

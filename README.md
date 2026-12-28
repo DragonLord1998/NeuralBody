@@ -28,7 +28,7 @@ body.room["air"] = 8                     # degrees C
 - [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler). The floor carries the feet; whoever sits or lies is carried by what is under them, which is found from the movement alone. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker. One that pulls gets rounder as well, even if it stays as long as it is: thicker in its middle, thinner at its ends, [as measured on people](#muscles-against-people). Fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel.
 - [x] **Breathing.** Twelve pairs of ribs on their own axes (pump handle above, bucket handle below), a diaphragm, a belly, two closed lungs. Work leaves an oxygen debt that is paid back while the breath calms down; neck and belly muscles help when it is hard.
 - [x] **Circulation.** Heartbeat, two temperatures, blood in the skin of each region, pressed skin, cold, sweat that dries and runs down, water from outside.
-- [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles are firmer, and what lies above them moves less; fat and gland stay as soft as they are, so a chest does not get firm with the muscle under it. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it.
+- [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles are firmer, and what lies above them moves less; fat and gland stay as soft as they are, so a chest does not get firm with the muscle under it. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it. Where a suit goes straight across a fold, between the legs or between the breasts, the cloth is held as the fold behind it is.
 - [x] **Soft tissue, muscles, breath and water on a web page**, in a worker, for any page that draws a character: see [below](#on-a-web-page).
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
 
@@ -48,7 +48,7 @@ Soft regions: belly, chest, seat, thighs, upper_arms, calves (these are the defa
 ## On a web page
 
 ```sh
-python -m neuralbody prepare alex.glb --out alex.flesh       # a few seconds, 0.3 to 0.5 MB; ready for Alex and Sam in flesh/
+python -m neuralbody prepare alex.glb --out alex.flesh       # ten to twenty seconds, 0.4 to 0.6 MB; ready for Alex and Sam in flesh/
 ```
 
 ```js
@@ -136,15 +136,15 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | After fifteen minutes at 80 % | 40 breaths a minute of 2.1 litres, 17 of 0.6 two minutes later, calm again after five |
 | Fifteen minutes at 80 % | 168 beats, core 37.9 °C, 0.35 litres of sweat an hour |
 | Pressed skin is back after | 1.2 s, 2.4 s in the cold (measured on people: 1.0 to 1.2 s, 2.9 s) |
-| Soft tissue, jumping | up to 87 mm on Alex, 28 mm on the heavier Sam; 3 s after landing it moves by less than 0.01 mm a step |
+| Soft tissue, jumping | up to 95 mm on Alex, 28 mm on the heavier Sam; 3 s after landing it moves by less than 0.02 mm a step |
 | Volume of the whole body while soft parts swing (jumping) | within 0.8 % on Alex, 0.5 % on the heavier Sam |
-| Skin that turns over in a jump | at most 6 of 42,447 faces on Alex, none on the heavier Sam; 71 and 2 if the skin is not evened out |
-| Standing still | the chest hangs 16 mm lower than on a firm body on Alex, 2 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
-| Springs alone, against the network, standing | hang at the same place: up to 1.3 mm apart on Alex, 0.2 mm on Sam; blending from one to the other moves the skin by less than 0.1 mm a moment |
+| Skin that turns over in a jump | at most 11 of 42,802 faces on Alex, none on the heavier Sam; 45 and none if the skin is not evened out |
+| Standing still | the chest hangs 17 mm lower than on a firm body on Alex, 1 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
+| Springs alone, against the network, standing | hang at the same place: up to 1.4 mm apart on Alex, 0.2 mm on Sam; blending from one to the other moves the skin by less than 0.1 mm a moment |
 | Flesh above fully tensed muscles, while the body hops | moves 38 % less on Alex, 37 % on Sam; what is soft nearly down to the bone 6 and 2 % less, the front of the chest 6 and 7 %; somebody who stands relaxed hangs exactly as without |
 | Python and browser version | the same to 0.01 mm; with the breath, from a prepared file, to 0.1 mm |
 | Muscles on a page against Python: standing, squats, jumps, arms up, walking, sitting, lying | the skin within 0.1 mm at the very same moment, the tension within 0.1 %, the flesh with tensed muscles under it within 0.7 mm |
-| Skin that turns over above flesh and muscles on a page | at most 15 of 42,605 faces on Alex, 0.02 % of the skin; none on Sam |
+| Skin that turns over above flesh and muscles on a page | at most 8 of 42,960 faces on Alex, 0.01 % of the skin; none on Sam |
 | Water on a page, under a shower | a step every tenth of a second at most: 8 ms of the processor on Alex, 4 to 5 on Sam, spread over four moments, up to 3 ms in one of them; nothing while nobody is wet |
 | After a cut | the worker needs about 0.07 s until the flesh hangs still; the page shows the old skin meanwhile, and no picture is late |
 | A web page in Chromium on the laptop below, with `createFlesh` and nothing drawn, while other work ran beside it | 60 pictures a second, 1 ms each on the page, ready after 0.6 s; the worker is timed [below](#a-whole-moment-on-a-page) |
@@ -192,7 +192,7 @@ The widths over which the skin is evened out (20 mm where flesh is firm, 50 mm w
 | Quickest change of the skin in 1/30 s, at the landing | 86 mm | 84 mm | | | |
 | A foot is set down 6 cm away within one moment: the leg quivers by | | 28 mm | 23 mm | 14 mm | 6 mm |
 
-In that jump up to 38 of 42,447 faces turn over, a hundredth of a percent of the skin and most of it deep in creases; in the simulation it is 15.
+In that jump up to 38 of 42,447 faces turn over, a hundredth of a percent of the skin and most of it deep in creases; in the simulation it is 15. (This table and the two above it were measured before Alex's suit was changed on 28 December 2026: since then it goes straight across between the legs and between the breasts.)
 
 The points are strewn at random. Before the skin was evened out, with seven nets of points (four 11 mm, three 20 mm apart) in all four cases, the network was between 23 and 37 % off and the springs between 38 and 49 %; the network was better on both sides every time.
 
@@ -218,7 +218,7 @@ Its loops have become leaner since, with the same skin to 0.0001 mm. Old against
 | Alex with springs alone, one plain run | 6.9, 7.0 | 3.0, 3.0 |
 | the same, of each moment the quickest of three runs | 6.0, 7.0 | 2.8, 3.0 |
 
-The file for a page has its points 20 mm apart (`--apart` changes that); in Python it is `Body(character, apart=0.020)`. `network=False` leaves the network out. Building a `Body` takes about 5 s.
+The file for a page has its points 20 mm apart (`--apart` changes that). They are strewn at random, and with gaps as wide as that it depends on them how soon flesh comes to rest, so `prepare` tries up to four ways and takes the calmest: 0.01 mm from picture to picture three seconds after a shaking on Alex, where others leave up to 0.4. So wide apart in Python it is `Body(character, apart=0.020)`. `network=False` leaves the network out. Building a `Body` takes about 5 s.
 
 ### A whole moment on a page
 

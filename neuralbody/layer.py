@@ -20,6 +20,7 @@ FAT_FIRM = 900.0  # Pa, shear modulus of fat with its fine walls
 CHEST_SOFT = 500.0  # Pa, shear modulus of the fat and gland in front of the chest muscle; published values lie far apart, this is our own choice
 CHEST_MUSCLE = 0.010  # metres, how thick the muscle on the ribs is
 SOFTEST = 1.7  # times softer than the table; beyond that a suit holds it
+LINKED = 0.03  # the part by which a suit that goes straight from one breast to the other makes both firmer; ours: with it they hang and swing as in one that does not
 
 
 def regions(shape, points, normal, segment):
@@ -134,14 +135,19 @@ class Layer:
         self.weights /= self.weights.sum(1, keepdims=True)
         self.region = regions(s, self.points, self.normal, self.segment)
         r = np.array([self.region[k] for k in use])
-        r = r * flat  # deep in a fold, where skin faces skin, it is held
+        legs, chest = np.zeros((2, len(self.points))) if shallow else self.across(flat)
+        r = r * flat * (1 - chest)  # deep in a fold, where skin faces skin, it is held
         self.soft = r.max(0)
         part = r / np.maximum(r.sum(0), 1e-6)
         self.firm = np.exp(sum(part[i] * np.log(REGIONS[k][0]) for i, k in enumerate(use)))
         self.softer = np.exp(sum(part[i] * np.log((softer or {}).get(k, 1.0)) for i, k in enumerate(use)))
         most = sum(part[i] * (0.045 if shallow and k == "chest" else REGIONS[k][1]) for i, k in enumerate(use)) * s.scale
         self.deep(most)
+        self.depth -= np.maximum(legs, chest) * np.maximum(self.depth - 0.006, 0)  # cloth that is held moves as if the bone were near
+        self.fat = np.minimum(self.fat, 0.6 * self.depth)
         self.own = 1 + self.region["chest"] * (self.deep_chest() - 1) if "chest" in use and not shallow else np.ones(len(self.points))
+        if "chest" in use and not shallow:
+            self.own = self.own * (1 - LINKED * s.full * self.spans() * self.region["chest"])
         self.softer = self.softer * self.own
         self.muscle = self.of_muscle(self.region["chest"] if "chest" in use and not shallow else 0.0)
         self.axes(character)
@@ -168,6 +174,25 @@ class Layer:
         mean = lambda w: np.stack([np.bincount(i, w * n[j, k], many) for k in range(3)], 1)
         flat = np.linalg.norm(mean(w), axis=1) / np.bincount(i, w, many)
         return unit(mean(w * ((n[i] * n[j]).sum(1) > -0.2))), ramp(flat, 0.35, 0.65)
+
+    def across(self, flat):
+        """0 to 1, how much a place lies in the middle of a suit that goes straight across a fold: between the legs, and between the breasts. No skin
+        faces skin there, but the cloth is held as the fold behind it is. flat: see around"""
+        s = self.shape
+        aside, high, low = np.abs(self.points[:, 0]) / s.scale, self.points[:, 1] / s.scale, s.low[1] / s.scale
+        legs = np.isin(np.array(SEGMENTS)[self.segment], ["hips", "thigh_l", "thigh_r"]) & (high < low - 0.03)
+        lowest = high[legs & (aside < 0.006)].min(initial=np.inf)  # where the legs part
+        if np.isfinite(lowest):
+            free = flat[legs & (aside < 0.006) & (high < lowest + 0.02)].mean()  # near 0 where a suit follows the fold, 1 where it goes across
+            legs = ramp(free, 0.6, 0.9) * legs * ramp(high, lowest - 0.045, lowest - 0.004) * (1 - ramp(high, low - 0.06, low - 0.03))
+        chest = s.full * self.region["chest"] * ramp(s.under_ribs(self.points) / s.scale, 0.012, 0.022)
+        return legs * (1 - ramp(aside, 0.006, 0.018)), chest * (1 - ramp(aside, 0.004, 0.014))
+
+    def spans(self):
+        """0 to 1, whether the suit goes straight from one breast to the other, or into the fold between them"""
+        s = self.shape
+        on = (np.abs(self.points[:, 0]) < 0.006 * s.scale) & (self.region["chest"] > 0.2)
+        return ramp(np.median(s.under_ribs(self.points[on])) / s.scale, 0.012, 0.024) if on.any() else 0.0
 
     def deep(self, most):
         """how far it is to the bone, and which way"""
