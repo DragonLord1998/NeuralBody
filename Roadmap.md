@@ -19,13 +19,14 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 
 ## In progress
 
-- [ ] A small network for soft tissue that is pressed, by the own arms, by things and by tight clothes (its training is being prepared)
+- [ ] A small network for soft tissue that is pressed, by the own arms, by things and by tight clothes. Its teacher, an exact simulation that is compared with pictures of how flesh hangs, how a tight dress presses it and how it swings after a hop, works for one standing body. Next come the examples to learn from; no training has begun
 
 ## Next
 
 - [ ] Teach springs and network anew with simulations of the present Alex, and with many ways to strew the points, so that it does not depend on luck. One number of a place (how soft it is further down the limb) must then keep its sign in the mirrored half of the training; so far it is turned round there
 - [ ] The character's own hands press in as well: tried, and not good enough yet. Folded hands lie deeper than flesh can give way, so the movement has to keep them out first
 - [ ] Arms that keep clear of the side of the chest: where ribs are near, flesh cannot give way (the movement has to change)
+- [ ] More points in the bust: about 28 mm lie between them now, which is too coarse for the edge of a tight neckline or a seam
 - [ ] Only one file for Alex again, once nobody loads the character from before any more
 - [ ] Smaller networks for slower devices (planned, no training has begun)
 - [ ] Contact that stays below half a millisecond

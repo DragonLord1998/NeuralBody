@@ -23,7 +23,7 @@ body.press(points, 20)                   # something presses with 20 kPa: the sk
 body.room["air"] = 8                     # degrees C
 ```
 
-**Where it stands (28 December 2026):** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page. What is done, in progress and next: [Roadmap.md](Roadmap.md).
+**Where it stands (28 December 2026):** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page. Being prepared: a small network for flesh that tight clothes press. What is done, in progress and next: [Roadmap.md](Roadmap.md).
 
 ## What works
 
