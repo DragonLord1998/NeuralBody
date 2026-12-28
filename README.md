@@ -23,6 +23,8 @@ body.press(points, 20)                   # something presses with 20 kPa: the sk
 body.room["air"] = 8                     # degrees C
 ```
 
+**Where it stands (28 December 2026):** works, online: soft tissue, muscles, breath, heartbeat, blushing and sweat on a web page. What is done, in progress and next: [Roadmap.md](Roadmap.md).
+
 ## What works
 
 - [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler). The floor carries the feet; whoever sits or lies is carried by what is under them, which is found from the movement alone. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker. One that pulls gets rounder as well, even if it stays as long as it is: thicker in its middle, thinner at its ends, [as measured on people](#muscles-against-people). Fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel. What is finer than the points of a skin, the groove between two muscles or the edge where meat goes over into its tendon, is a small picture that a page lays on the skin while somebody pulls.
