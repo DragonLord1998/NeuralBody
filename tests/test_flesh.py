@@ -54,7 +54,8 @@ def mesh(c, folder, name):
     leg = [c.names.index(b) if isinstance(b, str) else int(b) for b in (c.roles["shin_l"], c.roles["foot_l"])]
     turns, places = next(frames(c, movements.jumps(c, 1.0)))
     stand = c.matrices(turns, places).ravel().tolist()
-    (folder / f"{name}.json").write_text(json.dumps(dict(points=len(x), faces=len(f), stand=stand, names=c.names, leg=leg)))
+    calm = c.matrices(*next(frames(c, movements.stand(c, 1.0)))).ravel().tolist()  # ready to jump, and at rest
+    (folder / f"{name}.json").write_text(json.dumps(dict(points=len(x), faces=len(f), stand=stand, calm=calm, names=c.names, leg=leg)))
 
 
 def test_page():

@@ -19,6 +19,8 @@
 //             With water there are two more. runs: 0..1 for every point, how much of it runs over the skin there, 1 from 100 g a second for each metre
 //             of width. drips: [{ at, much }], the numbers of the points where it falls off and how many g a second, the most first, at most 20. When
 //             it is over, both come once more, all 0 and []; so they do at the start, before any water
+//             And the grooves of muscles that pull, for what draws the skin: relief, once, with the first pull: { size, data, mirrored }, see README.md;
+//             tense, for every picture as long as somebody pulls: how much of it shows at every point, 0 to 1.5. null, once, when nobody does any more
 // water       what is there now, whenever it changes: { streams: [{ from: [x, y, z], to: [x, y, z], radius: [begin, end], flow, warmth }], still:
 //             [{ outline: [[x, z], ...], floor, height, warmth }], rubs: [{ at: [x, y, z], reach, dry }] }. In the axes of the bones, metres, litres a
 //             minute, degrees C. A shower or a tap, a bath, a towel; see water.js. Empty lists when it is turned off: the skin stays wet and dries
@@ -81,6 +83,7 @@ class Flesh {
   #last = -Infinity;
   #begun = null; // time of the world at which the first skin was there
   #shown = null;
+  #tense = null;
   #air = { many: 0, out: true }; // breaths so far, and whether the last one is out again
   #values = null; // how the skin looks, if that is newer than the last picture
   #home;
@@ -118,7 +121,8 @@ class Flesh {
         if (m.t === 'here')
           this.#worker.postMessage(start); // said earlier, it could be lost
         else if (m.t === 'none') bad(new Error(m.text));
-        else if (m.t === 'ready') ((this.names = m.names), (this.#many = 12 * (start.names ?? m.names).length), good());
+        else if (m.t === 'ready')
+          ((this.names = m.names), (this.relief = m.relief ?? null), (this.#many = 12 * (start.names ?? m.names).length), good());
         else this.#hear(m);
       };
     });
@@ -237,12 +241,25 @@ class Flesh {
     else this.#mix(a, b, p, q);
     this.#shown.values = this.#values;
     this.#values = null;
+    if (a.tense || b.tense || this.#tense?.shown) this.#shown.values = { ...this.#shown.values, ...this.#tensed(a.tense, b.tense, p, q) };
     return this.#shown;
   }
 
   #empty() {
     const { offset, normals } = this.#quick?.arrays ?? { offset: new Float32Array(this.#home.length), normals: new Float32Array(this.#home.length) };
     return { offset, normals, values: null };
+  }
+
+  // How much of the relief of the muscles shows at every point, for what draws the skin: for every picture as long as somebody pulls, then `null` once.
+  // The relief itself comes along the first time
+  #tensed(a, b, p, q) {
+    const { at, ...relief } = this.relief;
+    const first = !this.#tense;
+    const known = (this.#tense ??= { much: new Float32Array(this.#home.length / 3), shown: false });
+    known.shown = Boolean(a || b);
+    if (known.shown) for (let k = 0; k < at.length; k++) known.much[at[k]] = (a ? p * a[k] : 0) + (b ? q * b[k] : 0);
+    const tense = known.shown ? known.much : null;
+    return first ? { relief, tense } : { tense };
   }
 
   // the same quickly, once the skin is there in full. A skin is brought into the memory of the loop once, and is the later and then the earlier of two

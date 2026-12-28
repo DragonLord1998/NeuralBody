@@ -50,6 +50,7 @@ export class Muscles {
     this.pull = new Float64Array(n);
     this.taut = new Float64Array(n); // how hard each pulls beyond relaxed standing, a little later: for the flesh above it
     this.lift = new Float32Array(d.thick_many.length);
+    this.shown = d.tense_at ? new Float32Array(d.tense_at.length) : null; // for the points of `tense_at`, 0 to 1: how much of the relief shows
     // the holds of every muscle, and which ways of turning each hold has a part in
     this.start = new Uint32Array(n + 1);
     for (const m of d.hold_of) this.start[m + 1]++;
@@ -550,6 +551,7 @@ export class Muscles {
       if (f) this.quiet = false;
       return (1.25 * f) / (f + 0.25);
     });
+    this.shown?.fill(0);
     if (this.quiet) return void lift.fill(0);
     for (let o = 0, k = 0, q = 0; o < many.length; o++) {
       let sum = 0;
@@ -567,6 +569,14 @@ export class Muscles {
         return ramp(-(R[i + q] * R[j + q] + R[i + 3 + q] * R[j + 3 + q] + R[i + 6 + q] * R[j + 6 + q]), -0.75, 0.1);
       });
       for (let k = 0; k < d.fold_at.length; k++) lift[d.fold_at[k]] *= 1 - d.fold_by[k] * folded[d.fold_of[k]];
+    }
+    if (this.shown) {
+      const { tense_many, tense_of, tense_by } = d;
+      for (let o = 0, k = 0; o < tense_many.length; o++) {
+        let sum = 0;
+        for (const end = k + tense_many[o]; k < end; k++) sum += tense_by[k] * rounder[tense_of[k]];
+        this.shown[o] = sum / 255;
+      }
     }
   }
 }

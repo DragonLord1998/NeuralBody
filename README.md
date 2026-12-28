@@ -25,7 +25,7 @@ body.room["air"] = 8                     # degrees C
 
 ## What works
 
-- [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler). The floor carries the feet; whoever sits or lies is carried by what is under them, which is found from the movement alone. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker. One that pulls gets rounder as well, even if it stays as long as it is: thicker in its middle, thinner at its ends, [as measured on people](#muscles-against-people). Fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel.
+- [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler). The floor carries the feet; whoever sits or lies is carried by what is under them, which is found from the movement alone. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker. One that pulls gets rounder as well, even if it stays as long as it is: thicker in its middle, thinner at its ends, [as measured on people](#muscles-against-people). Fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel. What is finer than the points of a skin, the groove between two muscles or the edge where meat goes over into its tendon, is a small picture that a page lays on the skin while somebody pulls.
 - [x] **Breathing.** Twelve pairs of ribs on their own axes (pump handle above, bucket handle below), a diaphragm, a belly, two closed lungs. Work leaves an oxygen debt that is paid back while the breath calms down; neck and belly muscles help when it is hard.
 - [x] **Circulation.** Heartbeat, two temperatures, blood in the skin of each region, pressed skin, cold, sweat that dries and runs down, water from outside.
 - [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles are firmer, and what lies above them moves less; fat and gland stay as soft as they are, so a chest does not get firm with the muscle under it. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it. Where a suit goes straight across a fold, between the legs or between the breasts, the cloth is held as the fold behind it is.
@@ -48,7 +48,7 @@ Soft regions: belly, chest, seat, thighs, upper_arms, calves (these are the defa
 ## On a web page
 
 ```sh
-python -m neuralbody prepare alex.glb --out alex.flesh       # ten to twenty seconds, 0.4 to 0.6 MB; ready for Alex and Sam in flesh/
+python -m neuralbody prepare alex.glb --out alex.flesh       # about half a minute, 0.5 to 0.7 MB; ready for Alex and Sam in flesh/
 ```
 
 ```js
@@ -66,6 +66,13 @@ flesh.muscles = 1.5;                      // they show as in life unless you say
 The file belongs to one character as it is. It holds a sum of the points, and `createFlesh` says so when the two do not fit. After a change to the character it has to be made again. A server that is busy (429, 5xx) or silent is asked again after 0.5, 1.5 and 4 seconds, for this file and for those of the worker; a file that is not there (404) is said at once. Without a worker, `js/skin.js` does the same step by step, and `js/tissue.js` the soft tissue alone. None of it needs anything installed; the costly loops are WebAssembly, put together in `js/fast.js`.
 
 **Muscles** need no call of their own: `offset` holds flesh, breath and muscles together. `js/muscles.js` does what `muscles.py` does, exactly and at every moment: how hard each joint has to turn, how 66 muscles on each side share that, how thick they get, which tendons stand out. Somebody who stands relaxed looks as they were made, whatever leg they stand on; muscles begin to show beyond that. An engine that knows more can say so in `flesh.moment`: `effort` ({role: 0..1}, for a load that cannot be seen in the movement), `rests` (names of the parts that lie on something; without it that is found out), and `helps` (muscles that help to breathe, as `Life.tell()` gives them).
+
+**The relief of muscles that pull** is for what draws the skin. Grooves are a centimetre wide, and the points of a skin lie two or three centimetres apart on an arm, so no point can show them. With the first pull `values` has `relief` once, and from then on `tense` for every picture, in the form [NeuralShaders](https://github.com/DragonLord1998/NeuralShaders) takes: `character.values(skin.values)` is all a page has to do.
+
+- `relief`, `{ size, data, mirrored }`: `size` x `size` places over the texture coordinates of the character, four numbers with a sign each (127 is 1). The first three say which way the skin leans at full pull, along the axes of the file (1 is half a metre for each metre), the fourth how high it lies (1 is 4 mm). `mirrored`: the right side of the body has the texture of the left one, so the first number has to be turned round there.
+- `tense`: how much of it shows, a number for every point of the character. `null`, once, when nobody pulls any more: then there is nothing to draw, and it costs nothing.
+
+It grows with `flesh.muscles` up to 1.5 and stays there; beyond that skin looks lumpy. On a suit half of it shows, because firm cloth spans over grooves. On the belly there is no more than a soft line down the middle, the outer edges of the straight muscle and three faint lines across, alike on both sides. The lower half of the lower leg has none: there tendons lie side by side. Where a texture lays one piece of skin over another, only that is shown whose faces are drawn in their usual size (on Alex that takes it away at the inside of the thigh, at the top and just above the knee).
 
 **Water** is told to `flesh.moment` whenever it changes, in the axes of the bones, in metres, litres a minute and degrees C:
 
@@ -130,6 +137,7 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Skin above muscles and tendons (squats, curls, twists, bends, walking) | 7.2 mm down to 14.1 mm up |
 | Inside of an elbow bent by 100 degrees while the arm pulls | the skin moves by less than 1 mm there, by 9 mm on the upper arm: on the inside of a bent elbow or knee skin lies on skin, and nothing rises |
 | Skin above muscles of somebody who stands relaxed | does not move at all; when an engine lets them shift their weight or look about, up to 0.7 mm on Alex, 0.4 mm on Sam |
+| Relief of muscles at full pull | grooves up to 2.1 mm deep, edges up to 2.1 mm high, the skin leans by up to 18 degrees; on the belly 1.3 mm at most. Left and right 0.1 mm apart at 95 of 100 places. Somebody who stands relaxed has none, at any number, and is drawn byte for byte the same |
 | Air breathed in, against growth of the closed skin and of the lungs | 0.5, 1.5 and 2.6 litres: within 0.2 % on all three |
 | Quiet breath | 15 a minute, 0.5 litres, diaphragm 13 to 24 mm, skin 6 to 8 mm |
 | Breath at a fifth, half and all of the most a body can do for minutes | 22, 28 and 55 a minute of 1.0, 1.5 and 2.2 litres. How the air is shared between deeper and faster is our own choice |
@@ -273,7 +281,8 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 - Turning the forearm, moving the shoulder blade, fingers and face have no muscles.
 - Values are worked out for all points, also below painted clothes. Clothes do not keep heat or soak up sweat.
 - The breath is drawn on the skin of the trunk only; the spine does not stretch.
-- How thick muscles get was measured, how much of it arrives at the skin hardly: only [round the upper arm](#muscles-against-people) we found figures. That a layer of fat blurs what moves below it over its own thickness is our estimate. On Sam the points of a thigh lie up to 26 mm apart, so there the edge of a muscle can be no sharper than that.
+- How thick muscles get was measured, how much of it arrives at the skin hardly: only [round the upper arm](#muscles-against-people) we found figures. That a layer of fat blurs what moves below it over its own thickness is our estimate. On Sam the points of a thigh lie up to 26 mm apart, so there the edge of a muscle can be no sharper than that, but for its relief.
+- How deep the relief is, that a suit shows half of it, and all of the lines of the belly are our own choice, by eye. Nothing of it was measured on people.
 - How much firmer a tensed muscle is (2.2 times at most) is our own estimate, and the slow simulation knows nothing of it: the springs and the network are only told that the place is firmer. The demo page plays back what Python worked out.
 - Water on a page wets, warms and cools the skin, not the body: nobody shivers in a cold shower. Every point goes with one bone there, so near a bent joint water may be a centimetre off. Hair does not hold any.
 - The dome of the diaphragm goes farther down in a full breath (40 to 72 mm for 1.5 litres) than most measurements on people.

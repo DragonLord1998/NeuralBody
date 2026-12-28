@@ -8,6 +8,8 @@ import { read, Tissue } from './tissue.js';
 const PIECE = 700; // points of the skin above muscles whose normals are worked out together
 const SEEN = 0.005; // a change of the skin below that needs no new normals, as part of the distance to the next point: at most about half a degree
 const FINE = 0.0002; // metres: points closer than this count as so far apart
+const FULL = 1.5; // the relief grows no further than this, however strong the muscles are made: beyond it skin looks lumpy
+const FAINT = 0.03; // of the relief at full pull: a tenth of a millimetre, or half a degree
 const COMES = 1.5; // seconds in which the muscles come when they are switched on, and go: under 0.1 mm a picture on somebody who stands ready to jump
 const CLOSE = 0.0003; // metres: a mesh whose points lie further from those of the file on average is another one
 
@@ -26,6 +28,12 @@ export class Skin {
     this.much = this.flexes ? 1 : 0; // and just now, on the way there
     this.stirs(faces);
     if (this.muscles) this.swells(faces);
+    if (d.tense_at) {
+      const as = new Int32Array(d.lay_at.length - 1).fill(-1);
+      d.tense_at.forEach((o, k) => (as[o] = k));
+      this.leans = Uint32Array.from(d.one.keys()).filter((i) => as[d.one[i]] >= 0); // the points of the mesh that have a part in the relief
+      this.leanAs = this.leans.map((i) => as[d.one[i]]);
+    }
     this.colour = d.zone_many ? new Colour(d, this.points) : null; // files made before 28 December 2026 have no zones
   }
 
@@ -145,7 +153,8 @@ export class Skin {
 
   // One moment. bones: J x 12 in the order of `names`, dt: seconds since the last one, air: litres in the lungs on top of a quiet breath out.
   // more: what the muscles want to know, see `step` in muscles.js
-  // -> { offset, normals }, three numbers for each point: the offset is added to the points of the file before the bones move them
+  // -> { offset, normals }, three numbers for each point: the offset is added to the points of the file before the bones move them; and tense, one for
+  // each of `leans`: how much of the relief of the muscles shows there, or null while nobody pulls
   step(bones, dt, air = 0, offset = new Float32Array(3 * this.n), normals = new Float32Array(3 * this.n), more) {
     const { moving, turning, points, x, flat, home } = this;
     const lift = this.pull(bones, dt, more);
@@ -156,7 +165,17 @@ export class Skin {
     const turned = this.normals(x);
     normals.set(this.calm ?? home);
     for (let k = 0; k < turning.length; k++) mixed(home, turned, flat, normals, 3 * turning[k], 3 * turning[k]);
-    return { offset, normals };
+    return { offset, normals, tense: this.shows() };
+  }
+
+  // how much of the relief is to be seen at each point of `leans`. null: nowhere so much that one would see it, and then drawing it costs nothing
+  shows() {
+    const { much, muscles, leans } = this;
+    if (!leans || !much || muscles.quiet) return null;
+    const out = new Float32Array(leans.length);
+    let most = 0;
+    for (let k = 0; k < leans.length; k++) most = Math.max(most, (out[k] = Math.min(much, FULL) * muscles.shown[this.leanAs[k]]));
+    return most < FAINT ? null : out;
   }
 
   // the muscles pull: the flesh above them gets firmer, and the skin rises by so much

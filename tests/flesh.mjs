@@ -25,7 +25,7 @@ const usually = (times) => counted(times)?.reduce((sum, v, _, all) => sum + v / 
 const people = {};
 
 for (const who of ['alex', 'sam']) {
-  const { points: n, faces: many, stand: s, names, leg } = JSON.parse(readFileSync(`${folder}/${who}.json`));
+  const { points: n, faces: many, stand: s, calm: relaxed, names, leg } = JSON.parse(readFileSync(`${folder}/${who}.json`));
   const all = cut(`${who}.mesh`);
   const mesh = {
     points: new Float32Array(all, 0, 3 * n),
@@ -34,7 +34,7 @@ for (const who of ['alex', 'sam']) {
   };
   const file = await load(cut(`${who}.flesh`));
   const stand = Float32Array.from(s);
-  people[who] = { mesh, file, stand, names };
+  people[who] = { mesh, file, stand, calm: Float32Array.from(relaxed), names };
   const raised = (y, bones = null) => stand.map((v, k) => (k % 12 === 7 && (!bones || bones.includes(Math.floor(k / 12))) ? v + y : v));
   // somebody stands, is shaken up and down like someone who hops, and stands again
   const shaken = (softness, network) => {
@@ -379,7 +379,7 @@ await until(() => flesh.idle);
 const looks = flesh.at(60 / 30);
 const { values } = looks;
 check('colour comes along with the skin', Math.abs(values.blood[0] - 0.4) < 0.01 && values.sweat.length === values.blood.length);
-check('once, until it changes', flesh.at(60 / 30).values === null);
+check('once, until it changes', !['blood', 'sweat', 'wet', 'cold'].some((k) => k in (flesh.at(60 / 30).values ?? {})));
 flesh.softness = 2;
 flesh.moment({ time: 0, bones: other(alex.stand) }); // begins anew
 check('begun anew, it stays as it was for a moment', flesh.at(0) === shown);
@@ -481,6 +481,22 @@ for (const v of [1.5, false, true]) {
 }
 check('muscles take a number, off and on', shows.join() === '1.5,false,true', shows.join(', '));
 flesh.end();
+
+// the relief of the muscles comes to the page with the first pull, then how much of it shows, and once that it is over
+const pulls = await createFlesh({ character: bytes('sam'), ...people.sam.mesh });
+const heard = [];
+let grooves = null;
+for (let k = 0; k < 150; k++) {
+  pulls.moment({ time: k / 30, bones: people.sam.calm, effort: k > 30 && k < 75 ? { upper_arm_l: 1, forearm_l: 1 } : null });
+  await until(() => pulls.idle);
+  const { values } = pulls.at(k / 30);
+  const now = values && 'tense' in values ? `${values.relief ? 'relief and ' : ''}${values.tense ? 'how much' : 'over'}` : 'nothing';
+  grooves ??= values?.relief && { ...values.relief, many: values.tense.length, most: values.tense.reduce((a, b) => Math.max(a, b)) };
+  if (now !== heard.at(-1)) heard.push(now);
+}
+check('nobody hears of a relief until somebody pulls', heard.join() === 'nothing,relief and how much,how much,over,nothing', heard.join(', '));
+check('it comes as a picture and a number for every point', grooves.data.length === 4 * grooves.size ** 2 && !grooves.mirrored && grooves.many === people.sam.mesh.points.length / 3 && grooves.most > 0); // prettier-ignore
+pulls.end();
 
 slow = 450; // moments, then it is quick
 const lame = await createFlesh({ character: bytes('sam'), ...people.sam.mesh });

@@ -40,7 +40,16 @@ async function start({ from, mesh: as, names, softness, bears, springs, muscles 
   made.much = made.strong = rises(wanted.muscles);
   pace = new Pace(leaves());
   skin = made;
-  postMessage({ t: 'ready', names: made.names });
+  postMessage({
+    t: 'ready',
+    names: made.names,
+    relief: made.d.relief && {
+      size: made.d.shape.relief[0],
+      data: new Int8Array(made.d.relief),
+      mirrored: Boolean(made.d.relief_mirrored[0]),
+      at: made.leans,
+    },
+  });
 }
 
 // what may be left out, the first one first
@@ -85,12 +94,15 @@ function moment(m) {
   if (order) order.forEach((from, k) => bones.set(m.bones.subarray(12 * from, 12 * from + 12), 12 * k));
   const dt = last === null ? 1 / 30 : m.time - last;
   const pose = order ? bones : m.bones;
-  const { offset, normals } = skin.step(pose, dt, m.air, m.offset, m.normals, m);
+  const { offset, normals, tense } = skin.step(pose, dt, m.air, m.offset, m.normals, m);
   const values = looks(m, pose, dt);
   const ms = performance.now() - began;
   last = m.time;
   const back = [offset, normals, ...Object.values(values || {})].map((v) => v.buffer).filter(Boolean); // `drips` is a plain list
-  postMessage({ t: 'skin', run, time: m.time, offset, normals, values, ms, springs: !tissue.network, muscles: skin.flexes && wanted.muscles }, back);
+  postMessage(
+    { t: 'skin', run, time: m.time, offset, normals, tense, values, ms, springs: !tissue.network, muscles: skin.flexes && wanted.muscles },
+    back,
+  );
   if (pace.took(ms)) share();
 }
 
