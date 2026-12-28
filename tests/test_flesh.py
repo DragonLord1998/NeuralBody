@@ -84,6 +84,13 @@ def test_page():
     assert worst < 0.3  # the page has the breath as a mixture of three ways to move, and numbers of half the size
 
 
+def test_asks_again():
+    """a server that is busy for a moment does not stop a page (needs node)"""
+    done = subprocess.run([need_node(), HERE / "tests" / "again.mjs"], capture_output=True, text=True)
+    print(done.stdout.rstrip(), done.stderr[-2000:])
+    assert done.returncode == 0
+
+
 def arms_up(c, seconds=2.0):
     """both arms to the side and up over the shoulders, and down again"""
 

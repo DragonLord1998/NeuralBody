@@ -40,6 +40,8 @@ const FAINT = 0.01; // litres: breaths that all stay below were meant in cubic m
 const NOTHING = 0.0002; // litres: less is no breath at all, as when a page lets nobody breathe. A quiet one is 0.5 litres, or 0.0005 cubic metres
 const BREATHS = 3; // so many are looked at
 const HELD = ['offset', 'normals'];
+const WORKER = './flesh_worker.js';
+const AGAIN = [0.5, 1.5, 4]; // seconds after which a worker whose files did not come is tried once more; as for the file itself in tissue.js
 const MOMENTS = 4; // that may wait for the worker; when it is too slow, the oldest one is left out
 
 /** -> Flesh, as soon as it is ready. Throws if there is no such file, or if it is for another character */
@@ -56,6 +58,9 @@ export async function createFlesh({ character, points, normals, faces, names = n
   return flesh;
 }
 
+/** is there surely no such file? No answer, or a server that is busy, says nothing about that */
+const gone = (file) => fetch(new URL(file, import.meta.url), { method: 'HEAD' }).then(({ status }) => status >= 400 && status < 500 && status !== 429, () => false); // prettier-ignore
+
 // A page may only start workers of its own address. One that comes from elsewhere is brought in by a line that belongs to the page.
 function beside(file) {
   const url = new URL(file, import.meta.url);
@@ -65,7 +70,8 @@ function beside(file) {
 }
 
 class Flesh {
-  #worker = beside('./flesh_worker.js');
+  #worker = beside(WORKER);
+  #ended = false;
   #waiting = [];
   #skins = [];
   #spare = [];
@@ -95,9 +101,19 @@ class Flesh {
     this.ms = 0; // what the last moment took in the worker
   }
 
-  begin(start) {
+  begin(start, tried = 0) {
     return new Promise((good, bad) => {
-      this.#worker.onerror = (e) => (e.preventDefault?.(), bad(new Error(e.message || 'the worker for the flesh could not be loaded')));
+      this.#worker.onerror = async (e) => {
+        e.preventDefault?.();
+        const text = e.message || 'the worker for the flesh could not be loaded';
+        // a mistake has words; without them it, or a file it imports, did not come
+        if (e.message || tried === AGAIN.length || (await gone(WORKER))) return bad(new Error(text));
+        await new Promise((go) => setTimeout(go, 1000 * AGAIN[tried]));
+        if (this.#ended) return bad(new Error(text));
+        this.#worker.terminate();
+        this.#worker = beside(WORKER);
+        this.begin(start, tried + 1).then(good, bad);
+      };
       this.#worker.onmessage = ({ data: m }) => {
         if (m.t === 'here')
           this.#worker.postMessage(start); // said earlier, it could be lost
@@ -249,6 +265,7 @@ class Flesh {
   }
 
   end() {
+    this.#ended = true;
     this.#worker.terminate();
   }
 }

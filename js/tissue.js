@@ -18,14 +18,25 @@ const KNOWS = 2; // this too
 const TENSED = 1.2; // and this
 const MOST = 1 + TENSED; // times firmer above a muscle that pulls as hard as it can
 const FADES = 1.5; // seconds in which the network comes or goes
+const AGAIN = [0.5, 1.5, 4]; // seconds after which a file that did not come is asked for once more
+
+/** the bytes at an address. A server that is busy (429, 5xx) or does not answer is asked again; where there is no such file, that is said at once */
+async function fetched(from) {
+  for (let k = 0; ; k++) {
+    let status = 0; // no answer, one that broke off, or not allowed to look at it from here
+    try {
+      const answer = await fetch(from);
+      if (answer.ok) return await answer.arrayBuffer();
+      status = answer.status;
+    } catch {}
+    if (k === AGAIN.length || (status && status !== 429 && status < 500)) throw new Error(`${from} cannot be loaded${status ? `: ${status}` : ''}`);
+    await new Promise((go) => setTimeout(go, 1000 * AGAIN[k]));
+  }
+}
 
 /** an address, or bytes as they come from a file, packed (gzip) or not -> ArrayBuffer */
 export async function load(from) {
-  if (typeof from === 'string' || from instanceof URL) {
-    const answer = await fetch(from).catch(() => null); // no answer, or not allowed to look at it from here
-    if (!answer?.ok) throw new Error(`${from} cannot be loaded${answer ? `: ${answer.status}` : ''}`);
-    from = await answer.arrayBuffer();
-  }
+  if (typeof from === 'string' || from instanceof URL) from = await fetched(from);
   const all = new Blob([from]);
   const [a, b] = new Uint8Array(await all.slice(0, 2).arrayBuffer());
   if (a !== 0x1f || b !== 0x8b) return all.arrayBuffer(); // some servers unpack it on the way
