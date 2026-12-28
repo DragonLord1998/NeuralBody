@@ -4,8 +4,7 @@
 //       { t: 'moment', run, time, bones, air, values, water, effort, rests, helps, offset, normals }, the last two to be used again
 // Out:  { t: 'here' }, { t: 'ready', names }, { t: 'none', text }, { t: 'skin', run, time, offset, normals, values, ms, springs, muscles }
 import { Pace } from './pace.js';
-import { Skin } from './skin.js';
-import { load } from './tissue.js';
+import { skinOf } from './skin.js';
 import { Water } from './water.js';
 
 const SELDOM = 0.095; // seconds
@@ -25,7 +24,7 @@ let wanted = null; // { muscles, network }: whether the page wants them, and the
 let pace = null; // which of them the device has time for
 
 async function start({ from, mesh: as, names, softness, bears, springs, muscles }) {
-  const made = new Skin(await load(from), (mesh = as));
+  const made = await skinOf(from, (mesh = as));
   if (names) {
     order = made.names.map((n) => names.indexOf(n));
     const none = made.names.filter((_, k) => order[k] < 0);

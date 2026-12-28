@@ -1,6 +1,7 @@
 // The side of the page, without a browser: is the flesh calm while somebody stands, does it swing when they are shaken, does the breath show, is a
 // wrong pair noticed? tests/test_flesh.py calls it with a folder it has filled: <who>.json (names, how it stands), <who>.mesh, <who>.flesh, moves.bin
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { Worker as Thread } from 'node:worker_threads';
 import { resolveObjectURL } from 'node:buffer';
 import { createFlesh } from '../js/flesh.js';
@@ -325,6 +326,39 @@ check(
   'no file at all is said, too',
   /none.flesh cannot be loaded/.test(await refused(() => createFlesh({ character: new URL('file:///none.flesh'), ...alex.mesh }))),
 );
+
+// a character that was made anew has two files for a while, x.flesh and x.other.flesh, and the page takes the one that fits
+const [right, strange] = [bytes('alex'), bytes('sam')];
+const folders = { first: [right, strange], second: [strange, right], neither: [strange, strange], alone: [strange, 404], busy: [strange, 503] };
+const asked = [];
+const server = createServer((q, r) => {
+  const [, folder, file] = q.url.split('/');
+  asked.push(q.url);
+  if (folder === 'flesh') return r.writeHead(200).end(readFileSync(new URL(`../flesh/${file}`, import.meta.url)));
+  const what = folders[folder][file.includes('.other.') ? 1 : 0];
+  typeof what === 'number' ? r.writeHead(what).end() : r.writeHead(200).end(what);
+});
+await new Promise((go) => server.listen(0, '127.0.0.1', go));
+const comes = async (address, who = 'alex') => {
+  const text = await refused(async () =>
+    (await createFlesh({ character: `http://127.0.0.1:${server.address().port}/${address}`, ...people[who].mesh })).end(),
+  );
+  return [text || 'it comes', asked.filter((u) => u.startsWith(`/${address.split('/')[0]}/`)).length];
+};
+const [first, second, neither, alone, busy] = await Promise.all(Object.keys(folders).map((k) => comes(`${k}/x.flesh?1`)));
+check('of two files the first is taken if it fits, and the other one is not asked for', first.join() === 'it comes,1', first.join(', '));
+check('if not, the second', second.join() === 'it comes,2', second.join(', '));
+check(
+  'if neither fits, that is said as with a single one',
+  /^this file is for a character with/.test(neither[0]) && neither[0] === alone[0],
+  alone[0],
+);
+check('a server that is too busy for the second is named', /x.other.flesh.* cannot be loaded: 503/.test(busy[0]), busy[0]);
+for (const who of ['alex', 'sam']) {
+  const [text] = await comes(`flesh/${who}.flesh`, who);
+  check(`flesh/${who}.flesh leads to a file for the ${who}.glb of this engine`, text === 'it comes', text);
+}
+server.close();
 
 // what a device has time for: a model of one that needs so many milliseconds with everything, for as many seconds as there are numbers
 const goes = (need, can = ['muscles', 'network']) => {

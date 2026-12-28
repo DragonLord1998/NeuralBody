@@ -11,7 +11,7 @@
     "flesh": "js/flesh.js"
   },
   "files": {
-    "flesh": ["flesh/alex.flesh", "flesh/sam.flesh"],
+    "flesh": ["flesh/alex.flesh", "flesh/alex.other.flesh", "flesh/sam.flesh"],
     "worker": [
       "js/flesh_worker.js",
       "js/skin.js",

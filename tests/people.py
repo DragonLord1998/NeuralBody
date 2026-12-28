@@ -1,6 +1,8 @@
 """The bodies of the tests: Sam, a taller and heavier variant of Sam made by rule, and Alex, a body of another build."""
 
 import functools
+import gzip
+import json
 import shutil
 import sys
 import time
@@ -8,7 +10,9 @@ from pathlib import Path
 from unittest import SkipTest
 
 import nce
+import numpy as np
 from neuralbody import example
+from neuralbody.flesh import total
 from neuralbody.variant import vary
 
 
@@ -25,6 +29,25 @@ def heavy():
 @functools.lru_cache
 def alex():
     return nce.load(example.alex())
+
+
+def flesh_file(c):
+    """the file in flesh/ that is for this very shape: a character that was made anew has two for a while"""
+    name, want = who(c).lower(), total(c.file_points)
+    for path in sorted((Path(__file__).resolve().parents[1] / "flesh").glob(f"{name}*.flesh")):
+        if np.linalg.norm(head(path)[1] - want, axis=1).max() < 1e-4:
+            return path
+    raise AssertionError(f"no file in flesh/ is for the {name}.glb of this engine: python -m neuralbody prepare it")
+
+
+def head(path):
+    """what a flesh file says about itself, and its sums of points"""
+    data = gzip.decompress(Path(path).read_bytes())
+    end = data.index(b"\n") + 1
+    about = json.loads(data[:end])
+    kind, at, shape = about["arrays"]["sum"][:3]
+    assert kind == "f"
+    return about, np.frombuffer(data, "<f4", int(np.prod(shape)), end + at).reshape(shape)
 
 
 def full_pace():

@@ -9,7 +9,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).parent))
-from people import alex, frames, need_node, run, sam, who
+from people import alex, flesh_file, frames, need_node, run, sam, who
 from test_flesh import mesh
 
 from neuralbody import movements
@@ -112,7 +112,7 @@ def test_on_a_page():
         for c in (alex(), sam()):
             name = who(c).lower()
             mesh(c, d, name)
-            (d / f"{name}.flesh").write_bytes((HERE / "flesh" / f"{name}.flesh").read_bytes())
+            (d / f"{name}.flesh").write_bytes(flesh_file(c).read_bytes())
             m, picture, say, more = made(c)
             picture.tofile(d / f"{name}.relief")
             for move in ("stand", "squats"):

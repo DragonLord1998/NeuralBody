@@ -1,6 +1,5 @@
 """The file for a web page and js/flesh.js that uses it: does all of it do what the bodies here do?"""
 
-import gzip
 import json
 import shutil
 import subprocess
@@ -12,7 +11,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).parent))
-from people import alex, frames, need_node, run, sam
+from people import alex, flesh_file, frames, head, need_node, run, sam
 
 from neuralbody import flesh, movements
 from neuralbody.breath import Breath
@@ -23,19 +22,10 @@ from neuralbody.tissue import firmer
 HERE = Path(__file__).resolve().parents[1]
 
 
-def head(path):
-    data = gzip.decompress(Path(path).read_bytes())
-    end = data.index(b"\n") + 1
-    about = json.loads(data[:end])
-    kind, at, shape = about["arrays"]["sum"][:3]
-    assert kind == "f"
-    return about, np.frombuffer(data, "<f4", int(np.prod(shape)), end + at).reshape(shape)
-
-
 def test_ready_files():
     """the files in flesh/ are for the example characters as the engine has them today"""
     for name, c in (("alex", alex()), ("sam", sam())):
-        about, middles = head(HERE / "flesh" / f"{name}.flesh")
+        about, middles = head(flesh_file(c))
         assert about["neural_flesh"] == 2 and about["bones"] == list(c.names) and about["arrays"]["one"][2] == [len(c.file_points)]
         far = np.linalg.norm(middles - flesh.total(c.file_points), axis=1).max()
         assert far < 1e-4, f"{name}.glb has changed by {1000 * far:.1f} mm: python -m neuralbody prepare it again"
@@ -67,7 +57,7 @@ def test_page():
         d = Path(d)
         for name, who in (("alex", c), ("sam", sam())):
             mesh(who, d, name)
-            shutil.copy(HERE / "flesh" / f"{name}.flesh", d)
+            shutil.copy(flesh_file(who), d / f"{name}.flesh")
         M.tofile(d / "moves.bin")
         done = subprocess.run([node, HERE / "tests" / "flesh.mjs", d], capture_output=True, text=True)
         print(done.stdout.rstrip(), done.stderr[-2000:])
@@ -114,7 +104,7 @@ def test_muscles_on_a_page():
         d = Path(d)
         for who, c in (("alex", alex()), ("sam", sam())):
             mesh(c, d, who)
-            shutil.copy(HERE / "flesh" / f"{who}.flesh", d)
+            shutil.copy(flesh_file(c), d / f"{who}.flesh")
             m = Muscles(c)
             order = np.argsort(m.shape.first)
             t = flesh.calmest(c, flesh.APART)

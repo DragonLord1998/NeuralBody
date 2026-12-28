@@ -3,7 +3,7 @@
 // anywhere, also without a page; flesh.js runs it in a worker.
 import { Colour } from './colour.js';
 import { Muscles } from './muscles.js';
-import { read, Tissue } from './tissue.js';
+import { load, read, Tissue } from './tissue.js';
 
 const PIECE = 700; // points of the skin above muscles whose normals are worked out together
 const SEEN = 0.005; // a change of the skin below that needs no new normals, as part of the distance to the next point: at most about half a degree
@@ -12,6 +12,26 @@ const FULL = 1.5; // the relief grows no further than this, however strong the m
 const FAINT = 0.03; // of the relief at full pull: a tenth of a millimetre, or half a degree
 const COMES = 1.5; // seconds in which the muscles come when they are switched on, and go: under 0.1 mm a picture on somebody who stands ready to jump
 const CLOSE = 0.0003; // metres: a mesh whose points lie further from those of the file on average is another one
+
+/** The skin for a mesh from an address or from bytes. When a character is made anew, its next file lies beside the one from before for a while,
+ *  alex.other.flesh beside alex.flesh, as a page may still have either of the two characters. It is asked for only if the first does not fit */
+export async function skinOf(from, mesh) {
+  const file = await load(from);
+  try {
+    return new Skin(file, mesh);
+  } catch (e) {
+    const other = typeof from === 'string' ? from.replace(/(\.[^./?#]+)(?=$|[?#])/, '.other$1') : from;
+    if (other === from) throw e;
+    const second = await load(other).catch((none) => {
+      throw /: 4(?!29)\d\d$/.test(none.message) ? e : none; // there is none; or a server is busy, and then nobody knows
+    });
+    try {
+      return new Skin(second, mesh);
+    } catch {
+      throw e;
+    }
+  }
+}
 
 export class Skin {
   // file: what `load` of tissue.js gives. mesh: { points, normals, faces } as they are drawn, in metres and in the order of the .glb

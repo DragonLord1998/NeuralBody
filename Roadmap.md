@@ -12,16 +12,17 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] Heartbeat, redness and sweat from the same effort
 - [x] Whoever sits or lies is carried by what is under them
 - [x] All of it in a worker of its own, on a page
+- [x] Soft tissue for the fuller Alex; the page finds the right file by itself, for the character before as well
 
 ## In progress
 
-- [ ] Soft tissue for the fuller Alex
 - [ ] Contact: chest, hips and seat give way to the character's own arms, the floor, furniture and carried things (works in numbers, tests are running)
 - [ ] The character's own hands count as well
-- [ ] Tight clothes hold the soft tissue, loose ones rest on it
+- [ ] A small network for soft tissue that is pressed, by the own arms, by things and by tight clothes (its training is being prepared)
 
 ## Next
 
+- [ ] Only one file for Alex again, once nobody loads the character from before any more
 - [ ] Smaller networks for slower devices (planned, no training has begun)
 - [ ] Contact that stays below half a millisecond
 
