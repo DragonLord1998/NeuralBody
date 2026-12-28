@@ -14,8 +14,10 @@
 
 const BACK = 0.13; // seconds in which two thirds of a dent are gone
 const GIVES = 0.5; // so much of its depth flesh can be pressed in at most,
-const MOST = 0.045; // but never further than this, in metres,
-const STILL = 0.4; // and the skin between two points this much of it more, until it lies on what presses
+const STILL = 0.4; // and the skin between two points this much of it more, until it lies on what presses,
+const MOST = 0.04; // but both together never further than this, in metres. What is deeper in it stays there: then the movement has to keep away
+const LIGHT = 0.01; // metres that a thing which is soft itself presses flesh in at most: the rest is for the cushion to give way
+const YIELDS = 0.03; // metres in which it comes to press two thirds of that
 const RISES = 0.6; // and so much of that it can rise beside it
 const DEEP = 0.1; // metres: whoever stands deeper in a box than this is not pressed by it, but in the wrong place; from here on it lets go,
 const LOST = 0.16; // and here it has
@@ -25,12 +27,17 @@ const CRUMB = 1e-12; // cubic metres: a thousandth of a cubic millimetre is not 
 const ENOUGH = 1e-9; // where so much comes by, a place takes its full part of what is left over
 const SLICES = 16; // moments in which the whole skin is looked at once
 const STAYS = 0.35; // seconds that the skin at a place still lies on things after the last touch there: a point that just reaches one does so in one moment
-const STEEP = 3; // times as far as it is in the skin of a bar, a place goes at most
 const COMES = 0.1; // and not in the next. And in this time it comes to lie on them, or leaves them
+const STEEP = 3; // times as far as it is in the skin of a bar, or beyond the edge of a box, a place goes at most
+const OUT = 0.4; // skin that looks out of a side of a box by so much (the cosine) is not pressed by that side,
+const ASIDE = 0.2; // and by all of it from here on
 const CLOSE = 0.02; // metres: what is not even so near to a thing cannot rise into it
 const BELOW = [-Infinity, -Infinity, -Infinity];
 const ROUNDS = 3; // steps from point to point that flesh moves aside at most, 20 mm each
-const [BAR, BOX, FLOOR] = [0, 1, 2];
+const CALM = 0.07; // seconds in which what is seen follows two thirds of the way while nobody moves: there it may not tremble when a point comes to
+const NEARLY = 0.002; // touch and the next one leaves. And metres that body or thing move in which it follows so far, so that nothing lags behind them
+const CREEPS = 0.004; // and in one moment no further than they have moved in it, and this much on top: nothing goes into flesh faster than it comes
+const [BAR, BOX, FLOOR, SOFT] = [0, 1, 2, 3];
 const KEEPS = 0.5; // part of what comes past that a free place keeps
 const LEAST = 1e-5; // metres: less is no dent
 const ARMS = [
@@ -47,12 +54,13 @@ export class Contact {
     this.d = d;
     const n = (this.n = d.most.length);
     this.w = new Float32Array(3 * n); // the dent: metres in the axes of each point, on top of what tissue.js says
+    this.shown = new Float32Array(3 * n); // and as it is seen: it follows, see `follows`
     this.q = new Float64Array(3 * n); // where each point is in the room
     this.out = new Float64Array(3 * n); // the way out there
     for (const k of ['lost', 'kept', 'free', 'owed', 'paid']) this[k] = new Float32Array(n);
     this.now = new Uint32Array(n); // what is touched in this moment: a bit for each thing
     this.seen = new Float32Array(n);
-    this.way = [0, 0, 0];
+    this.way = [0, 0, 0, 1]; // and how far it counts, see `leaves`
     this.lists = []; // of points, used again in every moment
     this.things = [];
     this.since = new Float32Array(n).fill(9); // seconds since something touched a point or one next to it
@@ -62,6 +70,7 @@ export class Contact {
     this.more = new Float32Array(3 * n); // by breath and muscles, a moment ago
     this.feels = this.odd = false;
     this.some = false; // is there any dent
+    this.moved = 0; // metres that the body or what touches it went in the last moment
     this.left = 0; // metres that something still is in the skin, because flesh does not give way any further
     this.boxes = [];
     this.floor = null;
@@ -71,6 +80,9 @@ export class Contact {
     for (const k of ['pool', 'next']) this[k] = new Float64Array(n);
     for (const k of ['list', 'then']) this[k] = new Uint32Array(8 * n);
     this.part = Float64Array.from({ length: n }, (_, i) => 1 / Math.max(1, d.near_at[3 * i + 1] - d.near_at[3 * i]));
+    this.was = new Float64Array(3 * n); // where the bones had carried each point a moment ago,
+    this.had = {}; // and where the arms and what is in the hands were
+    this.follow = 1; // so much of the way what is seen goes in this moment
     this.measure(points, faces);
     this.limbs(points);
   }
@@ -117,7 +129,7 @@ export class Contact {
     this.slice = 0;
     const usual = Float32Array.from({ length: n }, (_, i) => this.room[3 * i + 2]).sort()[n >> 1];
     // how far it can go in and out; at the border of a soft region not at all
-    this.gives = Float32Array.from({ length: n }, (_, i) => Math.min(GIVES * (most[i] - 0.03), MOST) * Math.min(1, 2 * soft[i]));
+    this.gives = Float32Array.from({ length: n }, (_, i) => Math.min(GIVES * (most[i] - 0.03), MOST / (1 + STILL)) * Math.min(1, 2 * soft[i]));
     this.rises = Float32Array.from({ length: n }, (_, i) => (this.room[3 * i + 2] > 0.2 * usual ? this.gives[i] * RISES : 0));
     // The skin between the points: which of them carries each place most, and how far it can still go when they have
     this.points = points;
@@ -129,6 +141,11 @@ export class Contact {
     one.forEach((o, i) => (this.same_of[next[o]++] = i));
     const skin = Array.from({ length: n }, () => []);
     this.still = new Float32Array(many);
+    this.laid = new Float32Array(3 * many); // how far each place of the closed skin is laid on what presses, in the axes of the file,
+    this.lay_shown = new Float32Array(3 * many); // and as it is seen
+    this.is_laid = new Uint8Array(many);
+    this.lays = new Uint32Array(many); // the places where there is any of it
+    this.many_laid = 0;
     for (let o = 0; o < many; o++) {
       let k = at[o];
       let whole = 0;
@@ -229,7 +246,8 @@ export class Contact {
   }
 
   clear() {
-    for (const k of ['w', 'owed', 'paid']) this[k].fill(0);
+    for (const k of ['w', 'shown', 'owed', 'paid', 'laid', 'lay_shown', 'is_laid']) this[k].fill(0);
+    this.many_laid = 0;
     this.file.fill(0);
     this.slice = 0;
     this.some = false;
@@ -239,7 +257,7 @@ export class Contact {
     this.cut = 0;
   }
 
-  // One moment. tissue: it knows where its points are by now. arms: are the own ones felt. holds: [{ matrix, box }], what is carried
+  // One moment. tissue: it knows where its points are by now. arms: are the own ones felt. holds: [{ matrix, box, soft }], what is carried
   // -> the dents, or null if there are none
   step(tissue, bones, dt, { arms = false, holds = null } = {}) {
     const stays = Math.exp(-dt / BACK);
@@ -251,15 +269,29 @@ export class Contact {
     this.feels = this.some || arms || holds?.length || this.boxes.length || this.floor !== null;
     this.things = [];
     if (!this.feels) return null;
-    this.places(tissue);
+    this.moved = this.places(tissue);
     const things = (this.things = this.near(bones, arms ? this.arms : [], holds || []));
+    this.follow = 1 - Math.exp(-dt / CALM - this.moved / NEARLY);
     this.now.fill(0);
     if (things.length && (this.press(things, false) || this.some)) {
       this.aside(ROUNDS);
       this.press(things, true); // what rises can touch, too
       for (let i = 0; i < this.n; i++) this.cut += this.lost[i];
     }
-    return this.some ? this.w : null;
+    if (!this.some) return null;
+    const { w, shown, follow } = this;
+    const most = this.moved + CREEPS;
+    for (let k = 0; k < w.length; k += 3) {
+      const x = follow * (w[k] - shown[k]);
+      const y = follow * (w[k + 1] - shown[k + 1]);
+      const z = follow * (w[k + 2] - shown[k + 2]);
+      const far = x * x + y * y + z * z;
+      const part = far > most * most ? most / Math.sqrt(far) : 1;
+      shown[k] += part * x;
+      shown[k + 1] += part * y;
+      shown[k + 2] += part * z;
+    }
+    return shown;
   }
 
   // Skin that hangs or is pressed flat looks another way than it was made, and then a step takes more or less room. sum: which way every place of the
@@ -328,6 +360,7 @@ export class Contact {
     const { things, skin, owed, q, out, now, since, lies, dt, way, d } = this;
     owed.fill(0);
     if (!this.some) return;
+    for (let j = 0; j < this.many_laid; j++) this.laid.fill(0, 3 * this.lays[j], 3 * this.lays[j] + 3);
     for (let i = 0; i < now.length; i++) since[i] += dt;
     for (let i = 0; i < now.length; i++) {
       if (!now[i]) continue;
@@ -338,25 +371,57 @@ export class Contact {
     for (let t = 0; t < things.length; t++) {
       const { thing, points, count } = things[t];
       const { own, kind, at } = thing;
+      if (kind === SOFT) continue; // that comes to lie on the skin, not the skin on it
       for (let j = 0; j < count; j++) {
         const i = points[j];
         if (!lies[i] || (own !== null && own[i])) continue;
+        // Its skin may reach farther than the point itself. So it is laid no further than the point is within CLOSE of the thing, or all of it would come at once
+        const most = CLOSE - beside(thing, q[3 * i], q[3 * i + 1], q[3 * i + 2]);
+        if (most <= 0) continue;
         if (kind === BAR) {
-          this.round(thing, i, skin[i], m, offset);
+          this.round(thing, i, skin[i], m, offset, most);
           continue;
         }
         // all the skin of a point leaves a box by the same side
         let side = 0;
         if (kind === BOX) side = leaves(at, q[3 * i], q[3 * i + 1], q[3 * i + 2], out[3 * i], out[3 * i + 1], out[3 * i + 2], way);
         else ((way[0] = 0), (way[1] = 1), (way[2] = 0));
-        this.flat(at, side, i, skin[i], m, offset);
+        this.flat(at, side, i, skin[i], m, offset, most);
       }
     }
+    this.follows(offset);
+  }
+
+  // What is seen of it goes there little by little while nobody moves, like the dents
+  follows(offset) {
+    const { laid, lay_shown: shown, lays, is_laid, same_at: at, same_of: of, follow } = this;
+    const most = STILL * (this.moved + CREEPS);
+    let many = 0;
+    for (let j = 0; j < this.many_laid; j++) {
+      const o = lays[j];
+      const dx = follow * (laid[3 * o] - shown[3 * o]);
+      const dy = follow * (laid[3 * o + 1] - shown[3 * o + 1]);
+      const dz = follow * (laid[3 * o + 2] - shown[3 * o + 2]);
+      const far = dx * dx + dy * dy + dz * dz;
+      const part = far > most * most ? most / Math.sqrt(far) : 1;
+      const x = (shown[3 * o] += part * dx);
+      const y = (shown[3 * o + 1] += part * dy);
+      const z = (shown[3 * o + 2] += part * dz);
+      for (let k = at[o], end = at[o + 1]; k < end; k++) {
+        const v = 3 * of[k];
+        offset[v] += x;
+        offset[v + 1] += y;
+        offset[v + 2] += z;
+      }
+      if (x * x + y * y + z * z > LEAST * LEAST) lays[many++] = o;
+      else is_laid[o] = shown[3 * o] = shown[3 * o + 1] = shown[3 * o + 2] = 0;
+    }
+    this.many_laid = many;
   }
 
   // the skin of point i leaves a flat side
-  flat(at, side, i, near, m, offset) {
-    const { points, first, still, way } = this;
+  flat(at, side, i, near, m, offset, most) {
+    const { points, first, way, laid } = this;
     const s = 12 * i;
     const vx = way[0];
     const vy = way[1];
@@ -370,72 +435,79 @@ export class Contact {
     for (let l = 0; l < near.length; l++) {
       const o = near[l];
       const v = 3 * first[o];
-      const x = points[v] + offset[v];
-      const y = points[v + 1] + offset[v + 1];
-      const z = points[v + 2] + offset[v + 2];
+      const x = points[v] + offset[v] + laid[3 * o];
+      const y = points[v + 1] + offset[v + 1] + laid[3 * o + 1];
+      const z = points[v + 2] + offset[v + 2] + laid[3 * o + 2];
       let deep = from - nx * x - ny * y - nz * z;
-      if (!(deep > 1e-6) || deep > DEEP) continue;
+      if (!(deep > 1e-6)) continue;
+      const part = side ? grips(deep) * way[3] : 1;
       if (side) {
         const px = m[s] * x + m[s + 1] * y + m[s + 2] * z + m[s + 3] - at[0];
         const py = m[s + 4] * x + m[s + 5] * y + m[s + 6] * z + m[s + 7] - at[1];
         const pz = m[s + 8] * x + m[s + 9] * y + m[s + 10] * z + m[s + 11] - at[2];
-        let out = false;
-        for (let c = 0; c < 3; c++) if (Math.abs(at[3 + c] * px + at[6 + c] * py + at[9 + c] * pz) > at[12 + c]) out = true;
-        if (out) continue;
+        // Skin that slides over the edge of it comes in beside the side it leaves by, and that too not at once
+        for (let c = 0; c < 3; c++)
+          if (c !== Math.abs(side) - 1) deep = Math.min(deep, STEEP * (at[12 + c] - Math.abs(at[3 + c] * px + at[6 + c] * py + at[9 + c] * pz)));
       }
-      if (deep > still[o]) deep = still[o];
-      this.lay(o, i, deep * nx, deep * ny, deep * nz, offset);
+      deep = part * Math.min(deep, this.goes(o), most);
+      if (deep > 0) this.lay(o, i, deep * nx, deep * ny, deep * nz);
     }
   }
 
   // and an arm
-  round(thing, i, near, m, offset) {
-    const { points, first, still, way, out } = this;
+  round(thing, i, near, m, offset, most) {
+    const { points, first, way, out, laid } = this;
     const s = 12 * i;
     for (let l = 0; l < near.length; l++) {
       const o = near[l];
       const v = 3 * first[o];
-      const x = points[v] + offset[v];
-      const y = points[v + 1] + offset[v + 1];
-      const z = points[v + 2] + offset[v + 2];
+      const x = points[v] + offset[v] + laid[3 * o];
+      const y = points[v + 1] + offset[v + 1] + laid[3 * o + 1];
+      const z = points[v + 2] + offset[v + 2] + laid[3 * o + 2];
       const px = m[s] * x + m[s + 1] * y + m[s + 2] * z + m[s + 3];
       const py = m[s + 4] * x + m[s + 5] * y + m[s + 6] * z + m[s + 7];
       const pz = m[s + 8] * x + m[s + 9] * y + m[s + 10] * z + m[s + 11];
-      const deep = Math.min(inside(thing, i, px, py, pz, out[3 * i], out[3 * i + 1], out[3 * i + 2], way), still[o]);
+      const deep = Math.min(inside(thing, i, px, py, pz, out[3 * i], out[3 * i + 1], out[3 * i + 2], way), this.goes(o), most);
       if (!(deep > 1e-6)) continue;
       const dx = deep * (m[s] * way[0] + m[s + 4] * way[1] + m[s + 8] * way[2]);
       const dy = deep * (m[s + 1] * way[0] + m[s + 5] * way[1] + m[s + 9] * way[2]);
       const dz = deep * (m[s + 2] * way[0] + m[s + 6] * way[1] + m[s + 10] * way[2]);
-      this.lay(o, i, dx, dy, dz, offset);
+      this.lay(o, i, dx, dy, dz);
     }
   }
 
-  lay(o, i, dx, dy, dz, offset) {
-    const { same_at: at, same_of: of, owes } = this;
+  // how far place o can still go: two things that press there share it
+  goes(o) {
+    const { laid, still } = this;
+    return still[o] - Math.sqrt(laid[3 * o] ** 2 + laid[3 * o + 1] ** 2 + laid[3 * o + 2] ** 2);
+  }
+
+  lay(o, i, dx, dy, dz) {
+    const { laid, is_laid, owes } = this;
     const part = this.lies[i];
     ((dx *= part), (dy *= part), (dz *= part));
-    for (let k = at[o], end = at[o + 1]; k < end; k++) {
-      const v = 3 * of[k];
-      offset[v] += dx;
-      offset[v + 1] += dy;
-      offset[v + 2] += dz;
-    }
+    if (!is_laid[o]) ((is_laid[o] = 1), (this.lays[this.many_laid++] = o));
+    laid[3 * o] += dx;
+    laid[3 * o + 1] += dy;
+    laid[3 * o + 2] += dz;
     this.owed[i] -= owes[3 * o] * dx + owes[3 * o + 1] * dy + owes[3 * o + 2] * dz;
   }
 
   fades(much) {
-    const { w } = this;
+    const { w, shown } = this;
     let most = 0;
-    for (let k = 0; k < w.length; k++) most = Math.max(most, Math.abs((w[k] *= much)));
+    for (let k = 0; k < w.length; k++) most = Math.max(most, Math.abs((w[k] *= much)), Math.abs(shown[k]));
     if (most < LEAST) this.clear();
   }
 
-  // where every point of the soft layer is, with breath and muscles, which only the skin above it knows
+  // where every point of the soft layer is, with breath and muscles, which only the skin above it knows -> metres that the bones have moved one at most
   places(tissue) {
-    const { n, q, w, out, more, groups } = this;
+    const { n, q, w, out, more, groups, was } = this;
     const u = tissue.u[0];
     const [x, axes] = tissue.last;
     this.axes = axes;
+    let moved = 0;
+    for (let k = 0; k < x.length; k++) ((moved = Math.max(moved, Math.abs(x[k] - was[k]))), (was[k] = x[k]));
     for (let i = 0, k = 0, b = 0; i < n; i++, k += 3, b += 9) {
       const ux = u[k] + w[k];
       const uy = u[k + 1] + w[k + 1];
@@ -465,29 +537,40 @@ export class Contact {
         this.high[p] = Math.max(this.high[p], high[p]);
       }
     }
+    return moved;
   }
 
   // what is close enough to touch, each with the points it can reach
   near(bones, arms, holds) {
     const { floor, boxes, lists } = this;
     const found = [];
+    const moves = (key, { low, high }) => {
+      const had = this.had[key];
+      if (had) for (let p = 0; p < 3; p++) this.moved = Math.max(this.moved, Math.abs(low[p] - had.low[p]), Math.abs(high[p] - had.high[p]));
+      this.had[key] = { low, high };
+    };
     const reach = (thing) => {
       const points = (lists[found.length] ??= new Uint32Array(this.n));
       const count = this.close(points, thing);
       if (count) found.push({ thing, points, count });
     };
-    for (const arm of arms) {
+    for (let k = 0; k < arms.length; k++) {
+      const arm = arms[k];
       const a = moved(bones, 12 * arm.bone, arm.a);
       const b = moved(bones, 12 * arm.bone, arm.b);
       const thing = bar(a, b, arm.ra, arm.rb, arm.own, arm.spared);
+      moves(k, thing);
       if (meet(this, thing)) reach(thing);
     }
-    for (const { matrix: m, box: b } of holds) {
+    for (let k = 0; k < holds.length; k++) {
+      const { matrix: m, box: b, soft = 0 } = holds[k];
       if (!b) continue;
       const long = [0, 1, 2].map((c) => Math.hypot(m[c], m[4 + c], m[8 + c])); // a cushion that is carried can be flatter than it is
       if (long.some((l, c) => l * b[3 + c] > LONG)) continue;
       const turn = Array.from({ length: 9 }, (_, k) => m[4 * Math.floor(k / 3) + (k % 3)] / long[k % 3]);
       const thing = box(moved(m, 0, b), turn, [0, 1, 2].map((c) => (b[3 + c] * long[c]) / 2)); // prettier-ignore
+      if (soft >= 0.5) thing.kind = SOFT;
+      moves(`held ${k}`, thing);
       if (meet(this, thing)) reach(thing);
     }
     if (floor !== null && this.low[1] < floor) reach(new Thing(FLOOR, [floor], BELOW, [Infinity, floor, Infinity]));
@@ -524,19 +607,37 @@ export class Contact {
     let any = false;
     for (let t = 0; t < things.length; t++) {
       const { thing, points, count } = things[t];
-      const { own } = thing;
+      const { own, kind } = thing;
       for (let j = 0; j < count; j++) {
         const i = points[j];
         const k = 3 * i;
         if (own !== null && own[i]) continue;
         const deep = inside(thing, i, q[k], q[k + 1], q[k + 2], out[k], out[k + 1], out[k + 2], way);
         if (deep <= 0) continue;
+        if (kind === SOFT) {
+          if (this.yields(i, deep)) any = this.some = true;
+          continue;
+        }
         now[i] |= 1 << t;
         if (again && rose[i] > 0 && this.sinks(thing, i)) continue;
-        if (this.give(i, deep, way)) any = this.some = true;
+        if (this.give(i, deep, way, kind === BOX)) any = this.some = true;
       }
     }
     return any;
+  }
+
+  // Point i is `deep` metres in something that is soft itself, and that presses it straight inwards by no more than LIGHT
+  yields(i, deep) {
+    const { w, q, out, room, lost, gives } = this;
+    const k = 3 * i;
+    const dented = Math.max(-w[k + 2], 0);
+    const free = Math.sqrt(Math.max(gives[i] ** 2 - w[k] ** 2 - w[k + 1] ** 2, 0)) - dented; // as far as it can, see `give`
+    const t = Math.min(LIGHT * (1 - Math.exp(-deep / YIELDS)) - dented, free);
+    if (!(t > 1e-7)) return false;
+    w[k + 2] -= t;
+    for (let p = 0; p < 3; p++) q[k + p] -= t * out[k + p];
+    lost[i] += t * room[k + 2];
+    return true;
   }
 
   // What rose into a thing only goes back until it is out of it. Pushed aside like the rest it would be away from there in the next moment, rise once
@@ -560,8 +661,8 @@ export class Contact {
     return true;
   }
 
-  // point i goes `deep` metres that way, or as far as it can
-  give(i, deep, way) {
+  // point i goes `deep` metres that way, or as far as it can. ends: does the thing let go of who is much too deep in it
+  give(i, deep, way, ends) {
     const { w, q, axes, room, lost } = this;
     const k = 3 * i;
     const a = 9 * i;
@@ -573,8 +674,9 @@ export class Contact {
     const on = w[k] * x + w[k + 1] * y + w[k + 2] * z;
     const has = w[k] ** 2 + w[k + 1] ** 2 + w[k + 2] ** 2;
     const can = Math.max(0, Math.sqrt(Math.max(on * on + most * most - has, 0)) - on);
-    const t = Math.min(deep, can);
-    if (this.d.soft[i] > 0.5) this.left = Math.max(this.left, deep - t);
+    const part = ends ? grips(deep + Math.max(on, 0)) : 1; // from where it would be without a dent, or letting go would push it in again
+    const t = part < 1 ? Math.max(0, Math.min(deep, can, most * part - on)) : Math.min(deep, can);
+    if (this.d.soft[i] > 0.5) this.left = Math.max(this.left, part * (deep - t));
     if (t < 1e-7) return false;
     w[k] += t * x;
     w[k + 1] += t * y;
@@ -687,9 +789,24 @@ function inside(thing, i, x, y, z, u, v, w, way) {
     return spared === null || deep === 0 ? deep : deep - spared[i];
   }
   if (kind === BOX) return inBox(at, x, y, z, u, v, w, way);
+  if (kind === SOFT) {
+    ((way[0] = -u), (way[1] = -v), (way[2] = -w)); // it gives way itself, so there is no side to leave it by: it presses inwards everywhere
+    return within(at, x, y, z);
+  }
   ((way[0] = 0), (way[1] = 1), (way[2] = 0));
   return at[0] - y;
 }
+
+/** how far outside of a thing a place is; below 0: inside */
+function beside({ kind, at }, x, y, z) {
+  if (kind === FLOOR) return y - at[0];
+  if (kind !== BAR) return -within(at, x, y, z);
+  const t = Math.min(Math.max(((x - at[0]) * at[3] + (y - at[1]) * at[4] + (z - at[2]) * at[5]) * at[6], 0), 1);
+  return Math.hypot(x - at[0] - t * at[3], y - at[1] - t * at[4], z - at[2] - t * at[5]) - at[7] - t * at[8];
+}
+
+/** how much of its force a box still has on what is so deep in it */
+const grips = (deep) => (deep <= DEEP ? 1 : deep >= LOST ? 0 : (LOST - deep) / (LOST - DEEP));
 
 /** out of a bar and inwards at once, so that it does not come out at the far side when the middle of the bar is below the skin already */
 function inBar(at, x, y, z, u, v, w, way) {
@@ -733,24 +850,34 @@ function inBox(at, x, y, z, u, v, w, way) {
   if (c >= at[14] || c <= -at[14]) return 0;
   const side = leaves(at, x + at[0], y + at[1], z + at[2], u, v, w, way);
   const deep = at[11 + Math.abs(side)] - (side < 0 ? -1 : 1) * (side * side === 1 ? a : side * side === 4 ? b : c);
-  if (deep >= LOST) return 0;
-  return deep > DEEP ? (deep * (LOST - deep)) / (LOST - DEEP) : deep;
+  return deep >= LOST ? 0 : deep * way[3];
 }
 
-/** the side by which skin at x, y, z that looks along u, v, w leaves a box: 1 to 3, negative for the one across; way: the way out there */
+/** how far a place in a box is from the nearest side; below 0: outside */
+function within(at, x, y, z) {
+  let deep = Infinity;
+  for (let k = 0; k < 3; k++)
+    deep = Math.min(deep, at[12 + k] - Math.abs(at[3 + k] * (x - at[0]) + at[6 + k] * (y - at[1]) + at[9 + k] * (z - at[2])));
+  return deep;
+}
+
+/** the side by which skin at x, y, z that looks along u, v, w leaves a box: 1 to 3, negative for the one across; way: the way out there, and how far that
+ * side counts, 0 to 1: skin does not leave a box by the side that it looks out of, as there it is not what touches */
 function leaves(at, x, y, z, u, v, w, way) {
   x -= at[0];
   y -= at[1];
   z -= at[2];
   let best = Infinity;
-  let side = 1;
+  let side = 0;
   for (let k = 0; k < 3; k++) {
     const looks = at[3 + k] * u + at[6 + k] * v + at[9 + k] * w;
     const e = at[3 + k] * x + at[6 + k] * y + at[9 + k] * z;
-    // not the side that the skin looks out of: there it is not what touches
-    const s = looks > 0.3 ? -1 : looks < -0.3 ? 1 : e < 0 ? -1 : 1;
-    const cost = (at[12 + k] - s * e) / (0.3 + Math.max(0, -s * looks));
-    if (cost < best) ((best = cost), (side = s * (k + 1)));
+    for (let s = -1; s < 2; s += 2) {
+      if (s * looks >= OUT) continue;
+      const counts = Math.min(1, (OUT - s * looks) / (OUT - ASIDE));
+      const cost = (at[12 + k] - s * e) / ((0.3 + Math.max(0, -s * looks)) * counts);
+      if (cost < best) ((best = cost), (side = s * (k + 1)), (way[3] = counts));
+    }
   }
   const k = Math.abs(side) - 1;
   const s = side < 0 ? -1 : 1;

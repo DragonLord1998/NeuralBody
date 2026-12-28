@@ -88,6 +88,21 @@ def walking(c):
         yield np.array(e.matrices)
 
 
+def in_the_flat(name, d):
+    """What NeuralStudio gave in its flat on 28 December 2026, 30 moments a second: somebody rests on the sofa, hugs a cushion there, lies on the side in
+    bed, and lifts a box. Movements of NeuralMotion, boxes near by and things in the hands as NeuralHome names them. The poses above are too tidy to show
+    what trembles. Bones of hands, eyes and toes stay as they are in the first moment"""
+    file = np.load(HERE / "tests" / "flat.npz")
+    clips = dict()
+    for k in ("sofa", "hug", "side", "box"):
+        got = {q: file[f"{name}_{k}_{q}"] for q in ("first", "bones", "air", "rows", "holds", "box") if f"{name}_{k}_{q}" in file}
+        moves = np.repeat(got["first"][None], len(file[f"{name}_{k}"]), 0)
+        moves[:, got["bones"]] = file[f"{name}_{k}"]
+        moves.tofile(d / f"{name}_{k}.bin")
+        clips[k] = {q: got[q].tolist() for q in ("air", "rows", "holds", "box") if q in got}
+    (d / f"{name}_flat.json").write_text(json.dumps(clips))
+
+
 def test_contact():
     """it gives way, keeps its volume and comes back; without contact nothing changes"""
     node = need_node()
@@ -108,6 +123,7 @@ def test_contact():
             all_ |= dict(walk=list(walking(c)), across=[c.matrices(*f) for f in forearm_in_front(c, 1.1 if c is alex() else 1.3)])
             all_ |= dict(folded=[c.matrices(*f) for f in folded(c, 1.4)])
             all_ |= dict(close=[c.matrices(*f) for f in frames(c, movements.build(c, arms_close, 3.0, "arms close"), 30)])
+            in_the_flat(name, d)
             for k, moves in all_.items():
                 np.array(moves, np.float32).tofile(d / f"{name}_{k}.bin")
         done = subprocess.run([node, HERE / "tests" / "contact.mjs", d], capture_output=True, text=True)

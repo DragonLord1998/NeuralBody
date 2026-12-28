@@ -154,7 +154,7 @@ for (const who of ['alex', 'sam']) {
   close.forEach((m, t) => {
     const [a, b] = both(m, ALL);
     if (t > 26 && t < 47)
-      ((was = Math.max(was, inArms(room(m, b), m))), (now = Math.max(now, inArms(room(m, a), m))), (dent = Math.max(dent, most(contact.w))));
+      ((was = Math.max(was, inArms(room(m, b), m))), (now = Math.max(now, inArms(room(m, a), m))), (dent = Math.max(dent, most(contact.shown))));
     if (t > 72) after.push(apart(a, b));
   });
   check(`${who}: upper arms close to the body press in the side of the chest`, was > 0.01 ? dent > 0.01 && now < was - 0.004 : now <= was, `${mm(was)} deep without contact, ${mm(now)} with it; pressed in by ${mm(dent)}`); // prettier-ignore
@@ -165,7 +165,9 @@ for (const who of ['alex', 'sam']) {
   let [jerk, had] = [0, null];
   folded.slice(0, 72).forEach((m, t) => {
     const a = skin.step(m, DT, AIR, undefined, undefined, ALL).offset.slice();
-    if (t > 60) jerk = Math.max(jerk, apart(a, had)); // the arms lie still since moment 36, and the flesh finds its place within 0.8 s
+    // The arms lie still since moment 36, and within 0.8 s the flesh finds its place. After 0.6 s it still slides there, on Alex by up to 0.35 mm
+    // from one moment to the next, less each time
+    if (t > 60) jerk = Math.max(jerk, apart(a, had));
     had = a;
   });
   check(`${who}: flesh round folded arms lies still`, contact.some && jerk < 2e-4, `${(1000 * jerk).toFixed(2)} mm from moment to moment`);
@@ -222,13 +224,13 @@ for (const who of ['alex', 'sam']) {
     const [v, w] = [volume(xb), volume(xa)];
     let aside = 0;
     contact.w.forEach((u, k) => (aside -= Math.min(0, u * contact.room[k])));
-    const rises = contact.w.reduce((s, u, k) => (k % 3 === 2 ? Math.max(s, u) : s), 0);
+    const rises = contact.shown.reduce((s, u, k) => (k % 3 === 2 ? Math.max(s, u) : s), 0);
     // both flesh and skin give, and where bone is near neither does
     check(`${who}: ${what} presses the skin flat`, now < 0.55 * was && was > 0.9 * IN, `${mm(was)} deep without contact, ${mm(now)} with it`); // prettier-ignore
     check(`${who}: ${what}: the body keeps its volume`, Math.abs(w - v) < Math.max(0.12 * aside, 3e-6), `${cm3(aside)} moved aside, ${mm(rises)} higher there, ${cm3(w - v)} more in all, of ${(1000 * v).toFixed(1)} l`); // prettier-ignore
     check(`${who}: ${what}: whoever keeps still is still`, still < 2e-4, `${mm(still)} from moment to moment`);
     contact.furnish([], null);
-    const deep = most(contact.w);
+    const deep = most(contact.shown);
     const back = [];
     for (let k = 0; k < 45; k++)
       back.push(
@@ -265,7 +267,71 @@ for (const who of ['alex', 'sam']) {
   const old = new Skin(bytes.buffer, mesh);
   old.contact.furnish([wall], 0);
   for (const m of stand.slice(0, 20)) old.step(m, DT, AIR, undefined, undefined, ALL);
-  check(`${who}: older files feel things, but no arms`, old.contact.arms.length === 0 && most(old.contact.w) > 0.005, mm(most(old.contact.w)));
+  check(
+    `${who}: older files feel things, but no arms`,
+    old.contact.arms.length === 0 && most(old.contact.shown) > 0.005,
+    mm(most(old.contact.shown)),
+  );
+
+  // ---- the same person in the flat of NeuralStudio ----
+  // metres that the soft parts and the arms go from one moment to the next
+  const goes = (m, had) => {
+    const now = [...skin.tissue.last[0]];
+    for (const { bone, a, b } of contact.arms)
+      for (const v of [a, b]) for (const r of [0, 4, 8]) now.push(m[12 * bone + r] * v[0] + m[12 * bone + r + 1] * v[1] + m[12 * bone + r + 2] * v[2] + m[12 * bone + r + 3]); // prettier-ignore
+    return [had ? apart(now, had) : 9, now];
+  };
+  const flat = JSON.parse(readFileSync(`${folder}/${who}_flat.json`));
+  for (const [what, said] of [
+    ['sofa', 'whoever sits on the sofa'],
+    ['hug', 'whoever hugs a cushion there'],
+    ['side', 'whoever lies on the side in bed'],
+    ['box', 'whoever lifts a box'],
+  ]) {
+    const list = moves(what);
+    const { rows, holds = [], box, air } = flat[what];
+    const more = (k) => ({ arms: true, holds: holds[k]?.some(Boolean) ? [{ matrix: holds[k], box: box.slice(0, 6), soft: box[6] }] : [] });
+    begin(rows, 0);
+    for (let k = 0; k < 30; k++) for (const s of [skin, bare]) s.step(list[0], DT, air[0], undefined, undefined, s === skin ? more(0) : {});
+    let [before, last, far, shakes, rests, share] = [null, null, 0, 0, 0, 0];
+    let at = goes(list[0], null)[1];
+    let calm = 0; // moments since something moved by more than half a millimetre
+    list.forEach((m, k) => {
+      const [a, b] = [skin.step(m, DT, air[k], undefined, undefined, more(k)), bare.step(m, DT, air[k])].map((v) => v.offset);
+      const dent = a.map((v, i) => v - b[i]);
+      let stirs;
+      [stirs, at] = goes(m, at);
+      calm = stirs < 5e-4 ? calm + 1 : 0;
+      for (const o of soft) {
+        const v = 3 * first[o];
+        const long = Math.hypot(dent[v], dent[v + 1], dent[v + 2]);
+        far = Math.max(far, long);
+        let [much, deep] = [0, 0];
+        for (let j = d.lay_at[o]; j < d.lay_at[o + 1]; j++) ((much += d.lay_by[j]), (deep += d.lay_by[j] * (d.most[d.lay_of[j]] - 0.03)));
+        share = Math.max(share, (long * much) / deep);
+      }
+      if (calm > 2) {
+        rests++;
+        for (const o of first) shakes = Math.max(shakes, Math.hypot(...[0, 1, 2].map((q) => dent[3 * o + q] - 2 * last[3 * o + q] + before[3 * o + q])) / 2); // prettier-ignore
+      }
+      [before, last] = [last, dent];
+    });
+    if (what !== 'box') check(`${who}: ${said} lies still while nothing moves`, rests > 9 && shakes < 2e-4, `${(1000 * shakes).toFixed(2)} mm off the way of the moments before and after, in ${rests} moments`); // prettier-ignore
+    check(`${who}: ${said}: flesh gives way by no more than it can`, far > 0.005 && far < 0.0405 && share < 0.75, `${mm(far)}, ${(100 * share).toFixed(0)} percent of its depth at most`); // prettier-ignore
+    if (!box?.[6]) continue;
+    const pressed = {};
+    for (const soft of [1, 0]) {
+      begin();
+      let much = 0;
+      list.forEach((m, k) => {
+        const holds = more(k).holds.map((h) => ({ ...h, soft }));
+        const [a, b] = [skin.step(m, DT, air[k], undefined, undefined, { holds }), bare.step(m, DT, air[k])].map((v) => v.offset);
+        if (k > 5) much = Math.max(much, apart(a, b));
+      });
+      pressed[soft] = much;
+    }
+    check(`${who}: a cushion gives way itself, and presses only lightly`, pressed[1] > 0.002 && pressed[1] < 0.012, `${mm(pressed[1])}, and a hard thing of that size ${mm(pressed[0])}`); // prettier-ignore
+  }
 
   // ---- time ----
   for (const [what, list, rows, holds] of [

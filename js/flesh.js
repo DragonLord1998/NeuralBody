@@ -30,8 +30,9 @@
 // muscles     false: none show; true: as in life; a number up to 2: so many times as far, for a slider. How firm the flesh is stays as in life.
 //             flesh.muscles = ... changes it later. A device that is too slow leaves them out by itself, for as long as it is
 // offset      metres, three for each point, to be added to the points of the file before the bones move them
-// holds       in a moment: what is carried, [{ matrix, box }], as `home.inHands` of NeuralHome gives it: 12 numbers, three rows from its own frame to
-//             the room, and in that frame x, y, z of its middle, width, height and depth. Flesh gives way where it leans against the body
+// holds       in a moment: what is carried, [{ matrix, box, soft }], as `home.inHands` of NeuralHome gives it: 12 numbers, three rows from its own frame
+//             to the room, and in that frame x, y, z of its middle, width, height and depth. Flesh gives way where it leans against the body. soft: 1 for a
+//             cushion, a pillow, a towel or clothes, which press only lightly, as they give way themselves; 0 or nothing for what is hard
 // furnish     flesh.furnish(rows, { floor: 0 }): what stands in the room, once and whenever it changes: rows of x, y, z of the middle, width, height,
 //             depth, turn, as `home.surfaces` of NeuralHome gives them, and how high the floor is. Flesh is pressed flat where somebody sits, lies or
 //             leans on it, and takes as much room as before; see contact.js. Until it is called, nothing in the room is felt
@@ -72,7 +73,8 @@ export async function createFlesh({ character, points, normals, faces, names = n
 const gone = (file) => fetch(new URL(file, import.meta.url), { method: 'HEAD' }).then(({ status }) => status >= 400 && status < 500 && status !== 429, () => false); // prettier-ignore
 
 // plain lists, as a page may use its own again before the worker has them
-const carried = (holds) => holds?.flatMap(({ matrix, box }) => (box ? [{ matrix: Array.from(matrix), box: Array.from(box) }] : [])) ?? null; // of what has no box nobody knows how large it is
+const carried = (holds) =>
+  holds?.flatMap(({ matrix, box, soft = 0 }) => (box ? [{ matrix: Array.from(matrix), box: Array.from(box), soft }] : [])) ?? null; // of what has no box nobody knows how large it is
 
 // A page may only start workers of its own address. One that comes from elsewhere is brought in by a line that belongs to the page.
 function beside(file) {

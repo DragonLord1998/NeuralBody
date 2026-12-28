@@ -14,6 +14,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] All of it in a worker of its own, on a page
 - [x] Soft tissue for the fuller Alex; the page finds the right file by itself, for the character before as well
 - [x] Contact: chest, hips and seat give way to the character's own arms, the floor, furniture and carried things, keep their volume and come back (a page has to say what there is)
+- [x] Contact lies still on whoever rests, tested with moments from the flat of NeuralStudio; a cushion presses only lightly, and nothing presses further than flesh can give way
 
 ## In progress
 
