@@ -4,7 +4,7 @@ What lies under the skin: soft tissue, muscles that bulge, ribs and lungs that b
 
 **[Open the demo](https://dragonlord1998.github.io/NeuralBody/)**. Alex or Sam stands, jogs, squats or dances, and you decide how hard that is. Heart and breath get faster, the skin flushes and sweats; softness and muscles have a slider each, and **Stiff** shows the same movement without any of it. It runs in the browser and needs WebGPU: a current Chrome, Edge, Safari or Firefox; on an iPad or iPhone, system version 26 or later. Nothing is installed.
 
-[![Alex jogs in the demo; beside it heartbeats, breaths, and sliders for effort, softness and muscles](docs/demo.webp)](https://dragonlord1998.github.io/NeuralBody/)
+[![Alex walks and then does squats; beside it the heart beats faster and the breaths become deeper](docs/demo.gif)](https://dragonlord1998.github.io/NeuralBody/)
 
 Give it a rigged character and how it moves. It works out how hard every joint has to turn, which muscles do that, how the skin rises above them, how the soft parts swing, how the body breathes, and where the skin flushes and sweats. Everything comes from formulas and published measurements. It needs no scan and no anatomy model.
 
@@ -27,7 +27,7 @@ body.press(points, 20)                   # something presses with 20 kPa: the sk
 body.room["air"] = 8                     # degrees C
 ```
 
-**Where it stands (28 December 2026):** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page. Being prepared: a small network for flesh that tight clothes press. What is done, in progress and next: [Roadmap.md](Roadmap.md).
+**Where it stands (29 December 2026):** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page. Being prepared: a small network for flesh that tight clothes press. What is done, in progress and next: [Roadmap.md](Roadmap.md).
 
 ## Completed
 

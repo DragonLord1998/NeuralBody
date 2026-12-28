@@ -15,7 +15,7 @@ const MOVES = [
   ['dance_groove', 'Dance', 0.45],
   ['stretch', 'Stretch', 0.1],
 ]; // and how hard each works, 0 to 1
-const FIRST = 'exercise_jog',
+const FIRST = 'walk',
   EVERY = 1 / 30, // seconds from one moment of the flesh to the next
   BLEND = 0.45;
 

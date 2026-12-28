@@ -1,6 +1,6 @@
 # Roadmap of NeuralBody
 
-**Status on 28 December 2026:** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page.
+**Status on 29 December 2026:** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page.
 
 This list is brought up to date whenever something of it goes online. "Done" means: tested and online.
 
@@ -20,6 +20,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 
 ## In progress
 
+- [ ] In a fast jog the chest swings up too far at the top of a step and gets an edge for a moment
 - [ ] A small network for soft tissue that is pressed, by the own arms, by things and by tight clothes. Its teacher, an exact simulation that is compared with pictures of how flesh hangs, how a tight dress presses it and how it swings after a hop, works for one standing body. Next come the examples to learn from; no training has begun
 
 ## Next
