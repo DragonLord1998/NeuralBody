@@ -205,6 +205,7 @@ export class Tissue {
     this.do = { dense, thin, over, positive };
     if (this.able) this.connect(quick, table);
     this.bears = 0; // how hard a movement may pull at most, in g; 0: as hard as it does. See tissue.py
+    this.carried = 1; // how much of it is carried by what somebody wears: 1, a suit; 0, nothing. See tissue.py
     this.softness = this.tensed = 1;
     // what muscles do to the flesh above them; files made before 28 December 2026 do not say it
     this.firms = Boolean(d.like && d.firm_many);
@@ -451,7 +452,7 @@ export class Tissue {
 
   /** one step of 1/60 s; pull in g, in the axes of the skin */
   advance(pull) {
-    const { d, n, seen, a, b, much } = this;
+    const { d, n, seen, a, b, much, carried } = this;
     const { size, still, most } = d;
     const drive = this.drives(pull);
     const [u, u1, u2] = this.u;
@@ -477,12 +478,15 @@ export class Tissue {
     }
     const fix = much && this.correct();
     for (let i = 0, k = 0; i < n; i++) {
-      const half = 0.5 * most[i]; // free up to half of the way it can go, then more and more slowly
-      for (let q = 0; q < 3; q++, k++) {
-        const v = much ? base[k] + much * (fix[k] - still[k]) * size[i] : base[k];
-        const over = Math.abs(v) - half;
-        next[k] = over > 0 ? Math.sign(v) * half * (1 + Math.tanh(over / half)) : v;
-      }
+      // free up to a part of the way it can go, then more and more slowly, in whatever direction: `ways` and `held` in tissue.py
+      const more = Math.min(1.5, this.softer(i));
+      const free = Math.min(0.5, (0.5 - 0.3 * carried) * more) * most[i];
+      const rest = Math.min(1, (1 - 0.55 * carried) * more) * most[i] - free;
+      let far = 0;
+      for (let q = k; q < k + 3; q++) far += (next[q] = much ? base[q] + much * (fix[q] - still[q]) * size[i] : base[q]) ** 2;
+      far = Math.sqrt(far);
+      if (far > free) for (let q = k, less = (free + rest * Math.tanh((far - free) / rest)) / far; q < k + 3; q++) next[q] *= less;
+      k += 3;
     }
     this.u = [next, u, u1];
     this.pull = [pull, f1, f2];

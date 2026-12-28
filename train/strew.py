@@ -45,7 +45,7 @@ class Unseen:
         """-> how far the left and the right side are from the simulation, in % of the movement. than="before_": from the one of an earlier Alex"""
         out, (places, true) = [], (self.kept[f"{than}{self.clip}_{k}"].astype(float) for k in ("places", "moved"))
         for moves, mirror in self.sides:
-            t = Tissue(None, layer=layer, firmer=firmness(self.clip, layer), network=network)
+            t = Tissue(None, layer=layer, firmer=firmness(self.clip, layer), network=network, carried=0)  # the simulation wears nothing
             moved = 1000 * np.array([t.step(m, 1 / 60) for m in moves])[::2]
             far, i = cKDTree(layer.shape.file_points).query(places * mirror)
             there = far < 0.004  # the character may have changed a little since, and nobody is quite the same on both sides

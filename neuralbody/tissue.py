@@ -104,18 +104,27 @@ def springs(own, tune, xp=np):
     return a, b, (1 - a - b) * G / (w * w)
 
 
-def held(u, most, xp=np):
-    """free up to half of the way it can go, then more and more slowly"""
-    half = 0.5 * most
-    over = xp.abs(u) - half
-    return u if over.max() <= 0 else xp.where(over > 0, xp.sign(u) * half * (1 + xp.tanh(over / half)), u)
+def ways(most, carried=0.0, softer=1.0):
+    """how far flesh swings freely, and how far at all, as parts of its depth. carried: 0 for bare skin, 1 for a suit or sports underwear, which gets
+    firmer the more it is stretched; what is made softer may go farther"""
+    more = np.minimum(1.5, softer)
+    return np.minimum(0.5, (0.5 - 0.3 * carried) * more) * most, np.minimum(1.0, (1 - 0.55 * carried) * more) * most
 
 
-def before_held(u, most):
+def held(u, most, xp=np, free=None):
+    """free up to half of the way it can go, or up to `free`, then more and more slowly, in whatever direction"""
+    free = 0.5 * most if free is None else free
+    far = xp.sqrt((u * u).sum(1, keepdims=True) + 1e-18)
+    over = far - free
+    return u if over.max() <= 0 else xp.where(over > 0, u * (free + (most - free) * xp.tanh(over / (most - free))) / far, u)
+
+
+def before_held(u, most, free=None):
     """what `held` made this of"""
-    half = 0.5 * most
-    over = np.abs(u) - half
-    return np.where(over > 0, np.sign(u) * half * (1 + np.arctanh(np.clip(over / half, 0, 0.999))), u)
+    free = 0.5 * most if free is None else free
+    far = np.sqrt((u * u).sum(1, keepdims=True) + 1e-18)
+    over = far - free
+    return np.where(over > 0, u * (free + (most - free) * np.arctanh(np.clip(over / (most - free), 0, 0.999))) / far, u)
 
 
 def firmer(muscle, pull):
@@ -158,13 +167,15 @@ class Tissue:
     bears                 how hard a movement may pull at most, in g; None: as hard as it does. For bones that jump from one picture to the next, as in
                           a rough recording or a hard cut in a game: up to half of it nothing changes, more is held back. Good movements need none,
                           and flesh that is held back moves too little: with 2 g four fifths of the way in a jump, with 8 g all of it
+    carried               how much of it is carried by what somebody wears: 1, a suit or sports underwear, which holds flesh back the more the farther
+                          it swings; 0, nothing. Small movements and hanging still are the same with both, see `ways`
     settle(load)          where it hangs still under a pull, in g and in the axes of the skin
     network               False: every point is only a spring of its own, as good as springs can be, and quicker; True: the network corrects them.
                           Both hang at the same place at rest: the springs alone are pulled a little otherwise, see `follow`
     """
 
-    def __init__(self, character, use=USUAL, softer=None, weights=None, network=NETWORK, layer=None, firmer=1.0, apart=APART, bears=None):
-        self.bears = bears
+    def __init__(self, character, use=USUAL, softer=None, weights=None, network=NETWORK, layer=None, firmer=1.0, apart=APART, bears=None, carried=1.0):
+        self.bears, self.carried = bears, carried
         self.layer = layer or Layer(character, use=use, softer=softer, apart=apart)
         self.net = Net(self.layer)
         usual = weights is None
@@ -181,7 +192,7 @@ class Tissue:
         self.tense(1.0)
         self.clear()
         if usual and not network and NETWORK:
-            self.other = self.follow(Tissue(None, layer=self.layer, firmer=firmer))
+            self.other = self.follow(Tissue(None, layer=self.layer, firmer=firmer, carried=carried))
 
     def clear(self):
         self.u = [np.zeros((self.net.n, 3), np.float32)] * 3
@@ -196,6 +207,9 @@ class Tissue:
 
     def softer(self):
         return np.minimum(self.softness, np.maximum(1.0, SOFTEST * self.hold))
+
+    def ways(self):
+        return [w.astype(np.float32) for w in ways(self.net.most, self.carried, self.softer()[:, None])]  # 64 bits would slow the network down
 
     def tense(self, times):
         self.tensed = times
@@ -222,12 +236,12 @@ class Tissue:
         """How springs alone have to be pulled to hang where t hangs, a Tissue with the network on the same layer: (points x 3 x 4), what has to be
         added to the pull, for each part of it and for a 1, in the axes of the skin. Nothing is learned here: it is the best fit to where t comes to
         rest in six ways to be turned"""
-        kept, most = (t.u, t.f), self.net.most
+        kept, (free, most) = (t.u, t.f), t.ways()
         pulls, wants = [], []
         for way, much in WAYS:
             load = (np.array(way, np.float32) @ self.frame + t.anchors.hold).astype(np.float32)
             u = t.settle(load)
-            want = (before_held(u, most) - (self.a + self.b) * u) / self.c
+            want = (before_held(u, most, free) - (self.a + self.b) * u) / self.c
             pulls.append(np.sqrt(much) * np.c_[load, np.ones(len(u))]), wants.append(np.sqrt(much) * (want - load))
         t.u, t.f = kept
         A, B = np.stack(pulls, 1), np.stack(wants, 1)
@@ -267,7 +281,8 @@ class Tissue:
             z = self.size
             seen = np.concatenate((u[0] / z, (u[0] - u[1]) / z, (u[1] - u[2]) / z, (base - u[0]) / z, *f), 1)
             new = base + (self.correct(seen) - self.still) * z
-        new = held(new, self.net.most)
+        free, most = self.ways()
+        new = held(new, most, free=free)
         self.u, self.f = [new, u[0], u[1]], f
 
     def step(self, matrices, dt):

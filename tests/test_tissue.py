@@ -15,7 +15,7 @@ from neuralbody import movements
 from neuralbody.flesh import APART
 from neuralbody.layer import Layer, regions
 from neuralbody.shape import volume
-from neuralbody.tissue import NETWORK, Tissue
+from neuralbody.tissue import NETWORK, Tissue, before_held, held, ways
 from people import alex, frames, heavy, need_node, run, sam, strewn, who
 
 HERE = Path(__file__).resolve().parents[1]
@@ -85,6 +85,48 @@ def test_skin_does_not_fold():
             f"{who(c)}, points {1000 * apart:.1f} mm apart: at most {max(turned)} of {len(s.faces)} faces turn over, {max(plain)} if skin is not evened out"
         )
         assert max(turned) <= 12 and max(turned) <= max(plain)
+
+
+def test_carried_by_clothes():
+    """what somebody wears holds flesh back the more the farther it swings, in whatever direction; hanging still is the same with and without"""
+    dice = np.random.default_rng(0)
+    most = np.full((500, 1), 0.08)
+    u = dice.normal(0, 0.05, (500, 3))
+    turn = np.linalg.qr(dice.normal(size=(3, 3)))[0]
+    for carried in (0, 1):
+        free, whole = ways(most, carried)
+        now = held(u, whole, free=free)
+        assert np.linalg.norm(now, axis=1).max() <= whole.max() + 1e-6
+        assert np.abs(held(u @ turn, whole, free=free) - now @ turn).max() < 1e-9
+        inside = np.linalg.norm(u, axis=1) < free[:, 0]
+        assert inside.any() and np.array_equal(now[inside], u[inside])
+        near = np.linalg.norm(now, axis=1) < 0.95 * whole[:, 0]
+        assert np.abs(before_held(now, whole, free) - u)[near].max() < 1e-6
+    c = alex()
+    big, apart, hangs = {}, {}, {}
+    for carried in (0, 1):
+        t = Tissue(c, apart=0.020, carried=carried)
+        at = t.layer.file_points
+        near = cKDTree(at).query(at, 7)[1][:, 1:]  # the six points next to each
+        gap = np.linalg.norm(at[near] - at[:, None], axis=2)
+        way, wide = 0, 0
+        for turns, places in frames(c, movements.jumps(c, 2.0)):
+            t.step(c.matrices(turns, places), 1 / 60)
+            m = t.moved
+            way = max(way, np.linalg.norm(m, axis=1).max())
+            wide = max(wide, (np.linalg.norm(m[near] - m[:, None], axis=2) / gap).max())
+        big[carried], apart[carried] = way, wide
+        turns, places = next(frames(c, movements.stand(c)))
+        t.clear()
+        for _ in range(240):
+            t.step(c.matrices(turns, places), 1 / 60)
+        hangs[carried] = np.array(t.moved)
+    same = 1000 * np.abs(hangs[0] - hangs[1]).max()
+    print(
+        f"Alex, jumping: flesh goes {1000 * big[1]:.0f} mm in a suit, {1000 * big[0]:.0f} without; neighbours {apart[1]:.2f} and {apart[0]:.2f} times their distance"
+        f" against each other; standing they hang within {same:.2f} mm"
+    )
+    assert big[1] < 0.75 * big[0] and apart[1] < 0.8 * apart[0] and same < 0.5
 
 
 def test_never_runs_away():

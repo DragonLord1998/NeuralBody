@@ -257,7 +257,7 @@ def main():
 
 def check(clip, folder):
     """the version without torch must do the same"""
-    t = Tissue(None, weights=folder / "tissue.npz", layer=clip.layer, firmer=clip.firmer, network=True)
+    t = Tissue(None, weights=folder / "tissue.npz", layer=clip.layer, firmer=clip.firmer, network=True, carried=0)
     out = []
     begun = time.time()
     for m in clip.bones:

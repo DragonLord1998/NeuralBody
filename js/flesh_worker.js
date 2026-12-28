@@ -1,5 +1,5 @@
 // The skin of one character (skin.js), worked out beside the page: a moment takes several milliseconds, and the page has to draw meanwhile.
-// In:   { t: 'start', from, mesh, names, softness, bears, springs }, { t: 'soften', softness },
+// In:   { t: 'start', from, mesh, names, softness, bears, carried, springs }, { t: 'soften', softness },
 //       { t: 'flex', muscles }, { t: 'press', at, size, kpa }, { t: 'furnish', rows, floor },
 //       { t: 'moment', run, time, bones, air, values, water, effort, rests, helps, arms, holds, offset, normals }, the last two to be used again
 // Out:  { t: 'here' }, { t: 'ready', names }, { t: 'none', text }, { t: 'skin', run, time, offset, normals, values, ms, springs, muscles }
@@ -23,7 +23,7 @@ let wetter = false; // has it changed since the colours were worked out
 let wanted = null; // { muscles, network }: whether the page wants them, and the file has them. muscles: also how far they rise
 let pace = null; // which of them the device has time for
 
-async function start({ from, mesh: as, names, softness, bears, springs, muscles }) {
+async function start({ from, mesh: as, names, softness, bears, carried, springs, muscles }) {
   const made = await skinOf(from, (mesh = as));
   if (names) {
     order = made.names.map((n) => names.indexOf(n));
@@ -31,7 +31,7 @@ async function start({ from, mesh: as, names, softness, bears, springs, muscles 
     if (none.length) throw new Error(`these bones of the file are not among the names: ${none.slice(0, 5).join(', ')}`);
   }
   bones = new Float32Array(12 * made.names.length);
-  made.tissue.bears = bears;
+  Object.assign(made.tissue, { bears, carried });
   made.tissue.soften(softness);
   wanted = { muscles: made.muscles ? muscles : false, network: !springs && made.tissue.able };
   if (!wanted.network) made.tissue.tense(1, false);

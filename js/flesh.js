@@ -10,6 +10,8 @@
 // points, normals, faces   the mesh as it is drawn, in metres, in the order of the .glb the file was made from
 // names       names of the bones in the order in which the page has them; left out: the order of the file (flesh.names)
 // bears       how hard a movement may pull at the flesh at most, in g; only for bones that jump from one moment to the next (see tissue.py)
+// carried     how much of the flesh is carried by what somebody wears: 1, a suit or sports underwear, which holds it back the more the farther it swings;
+//             0, nothing. Small movements look the same with both
 // springs     true: without the network, for half the time; a slow device comes to that by itself, and back when there is time again (pace.js)
 // time        seconds; a moment that lies before the last one begins anew
 // bones       bones x 12, rows of 3 x 4: from the file into the room, without the offset
@@ -56,12 +58,12 @@ const AGAIN = [0.5, 1.5, 4]; // seconds after which a worker whose files did not
 const MOMENTS = 4; // that may wait for the worker; when it is too slow, the oldest one is left out
 
 /** -> Flesh, as soon as it is ready. Throws if there is no such file, or if it is for another character */
-export async function createFlesh({ character, points, normals, faces, names = null, softness = 1, bears = 0, springs = false, muscles = true }) {
+export async function createFlesh({ character, points, normals, faces, names = null, softness = 1, bears = 0, carried = 1, springs = false, muscles = true }) {
   const from = typeof character === 'string' || character instanceof URL ? new URL(character, globalThis.document?.baseURI).href : character;
   const mesh = { points: Float32Array.from(points), normals: Float32Array.from(normals), faces: Uint32Array.from(faces) };
   const flesh = new Flesh(mesh.normals, softness, springs, muscles);
   try {
-    await flesh.begin({ t: 'start', from, mesh, names, softness, bears, springs, muscles });
+    await flesh.begin({ t: 'start', from, mesh, names, softness, bears, carried, springs, muscles });
   } catch (e) {
     flesh.end();
     throw e;

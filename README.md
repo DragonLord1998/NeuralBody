@@ -84,6 +84,8 @@ flesh.softness = 1.5;                     // 1 as this body is, 2 twice as soft,
 flesh.muscles = 1.5;                      // they show as in life unless you say so; a number up to 2 for more or less, false for none
 ```
 
+Flesh is carried by what somebody wears: a suit or sports underwear holds it back the more, the farther it swings. `createFlesh({ ..., carried: 0 })` takes that away, for flesh that nothing holds; standing still and small movements are the same with both.
+
 `offset` is added to the points of the file before the bones move them. The work is done in a worker of its own, also when the page has another address than this repo. Between two moments the skin is blended, so ask for a time a little more than one moment back. A device that is too slow leaves the muscles out, and if that is not enough, the network too: then it goes on with the springs alone (`flesh.springs`). [When there is time again](#a-whole-moment-on-a-page) both come back. The other options are described at the top of [js/flesh.js](js/flesh.js): bones in another order (`names`), and a limit for bones that jump (`bears`).
 
 The file belongs to one character as it is. It holds a sum of the points, and `createFlesh` says so when the two do not fit; colours, marks and normals may change. After a change to the points it has to be made again. So that nobody is without soft parts meanwhile, the new file can lie beside the old one: `alex.other.flesh` beside `alex.flesh`. A page asks for `alex.flesh` as always, and only if that is for another shape, it takes the other one. That is how it is just now: `alex.flesh` is for the Alex up to 28 December 2026, `alex.other.flesh` for the one after that, with a fuller seat. A server that is busy (429, 5xx) or silent is asked again after 0.5, 1.5 and 4 seconds, for this file and for those of the worker; a file that is not there (404) is said at once. Without a worker, `js/skin.js` does the same step by step, and `js/tissue.js` the soft tissue alone. None of it needs anything installed; the costly loops are WebAssembly, put together in `js/fast.js`.
@@ -195,9 +197,10 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | After fifteen minutes at 80 % | 40 breaths a minute of 2.1 litres, 17 of 0.6 two minutes later, calm again after five |
 | Fifteen minutes at 80 % | 168 beats, core 37.9 °C, 0.35 litres of sweat an hour |
 | Pressed skin is back after | 1.2 s, 2.4 s in the cold (measured on people: 1.0 to 1.2 s, 2.9 s) |
-| Soft tissue, jumping | up to 95 mm on Alex, 28 mm on the heavier Sam; 3 s after landing it moves by less than 0.02 mm a step |
-| Volume of the whole body while soft parts swing (jumping) | within 0.8 % on Alex, 0.5 % on the heavier Sam |
-| Skin that turns over in a jump | at most 11 of 42,802 faces on Alex, none on the heavier Sam; 45 and none if the skin is not evened out |
+| Soft tissue, jumping, in a suit | up to 54 mm on Alex, 28 mm on the heavier Sam; 3 s after landing it moves by 0.02 mm a step at most |
+| Jogging on the spot, Alex, in a suit | the foremost place of the chest swings up and down by 10 cm altogether; 18 cm before 29 December 2026 and with `carried: 0`. Measured on 23 women of sizes A to G at 10 km/h, at the nipple: 7.8 cm with no bra, 5.1 in an everyday bra, 4.0 in a sports bra ([Scurr et al. 2011](https://ojs.ub.uni-konstanz.de/cpa/article/view/4910/4553)). Alex is fuller than most of them |
+| Volume of the whole body while soft parts swing (jumping) | within 0.6 % on both |
+| Skin that turns over in a jump | none on either; on Alex 19 of 42,802 faces if the skin is not evened out |
 | Standing still | the chest hangs 17 mm lower than on a firm body on Alex, 1 mm on Sam; a belly made 1.6 times softer 2 to 3 mm |
 | Springs alone, against the network, standing | hang at the same place: up to 1.4 mm apart on Alex, 0.2 mm on Sam; blending from one to the other moves the skin by less than 0.1 mm a moment |
 | Flesh above fully tensed muscles, while the body hops | moves 38 % less on Alex, 37 % on Sam; what is soft nearly down to the bone 6 and 2 % less, the front of the chest 6 and 7 %; somebody who stands relaxed hangs exactly as without |
