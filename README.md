@@ -23,7 +23,7 @@ body.press(points, 20)                   # something presses with 20 kPa: the sk
 body.room["air"] = 8                     # degrees C
 ```
 
-**Where it stands (28 December 2026):** works, online: soft tissue, muscles, breath, heartbeat, blushing and sweat on a web page. What is done, in progress and next: [Roadmap.md](Roadmap.md).
+**Where it stands (28 December 2026):** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page. What is done, in progress and next: [Roadmap.md](Roadmap.md).
 
 ## What works
 
@@ -31,6 +31,7 @@ body.room["air"] = 8                     # degrees C
 - [x] **Breathing.** Twelve pairs of ribs on their own axes (pump handle above, bucket handle below), a diaphragm, a belly, two closed lungs. Work leaves an oxygen debt that is paid back while the breath calms down; neck and belly muscles help when it is hard.
 - [x] **Circulation.** Heartbeat, two temperatures, blood in the skin of each region, pressed skin, cold, sweat that dries and runs down, water from outside.
 - [x] **Soft tissue.** Points 11 mm apart on belly, chest, seat, thighs, upper arms and calves. Every point is a spring that is solved exactly, so nothing can run away, and a small network (24 numbers a point) corrects it from the last three moments of the point and its neighbours. Both learned from a slow, exact simulation, and both run without PyTorch, in Python or in the browser. Tensed muscles are firmer, and what lies above them moves less; fat and gland stay as soft as they are, so a chest does not get firm with the muscle under it. What lies in front of the ribs and the chest muscle counts as fat and gland, however deep it is: softer, slower, and it hangs by its own weight as far as a snug suit lets it. Where a suit goes straight across a fold, between the legs or between the breasts, the cloth is held as the fold behind it is.
+- [x] **What soft parts touch**, on a web page: the own forearms, a box that is carried, furniture, walls and the floor. Flesh gives way in front of them and rises beside them, so that the body takes as much room as before, and comes back within half a second: see [below](#what-soft-parts-touch).
 - [x] **Soft tissue, muscles, breath and water on a web page**, in a worker, for any page that draws a character: see [below](#on-a-web-page).
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
 
@@ -75,6 +76,23 @@ The file belongs to one character as it is. It holds a sum of the points, and `c
 - `tense`: how much of it shows, a number for every point of the character. `null`, once, when nobody pulls any more: then there is nothing to draw, and it costs nothing.
 
 It grows with `flesh.muscles` up to 1.5 and stays there; beyond that skin looks lumpy. On a suit half of it shows, because firm cloth spans over grooves. On the belly there is no more than a soft line down the middle, the outer edges of the straight muscle and three faint lines across, alike on both sides. The lower half of the lower leg has none: there tendons lie side by side. Where a texture lays one piece of skin over another, only that is shown whose faces are drawn in their usual size (on Alex that takes it away at the inside of the thigh, at the top and just above the knee).
+
+### What soft parts touch
+
+Nothing is felt until a page says what there is:
+
+```js
+flesh.furnish(rows, { floor: 0 });        // once, and when it changes. Each row: x, y, z of the middle, width, height, depth, turn; metres and radians
+flesh.moment({ time, bones, air, values,
+  arms: true,                             // the own arms, from above the elbow to the wrist
+  holds: [{ matrix, box }] });            // what is carried: 12 numbers from its own frame to the room; x, y, z of its middle, width, height, depth
+```
+
+That is the form of `home.surfaces`, `home.walls` and `home.inHands` of [NeuralHome](https://github.com/DragonLord1998/NeuralHome). `js/contact.js` looks at every point of the soft layer: what is inside a thing goes out of it, by up to half of the depth of the flesh there and never more than 45 mm; the room this takes goes from point to point to where nothing presses, and there the skin rises. Then the skin itself is laid onto the thing. When the thing is gone, a tenth is left after 0.27 s, without swinging. The springs and the network know nothing of it and go on underneath.
+
+How arms hang when somebody stands relaxed is known beforehand, and what they touch then does not count: that looks the same, with contact and without. A finger of whoever looks on (`flesh.press`) pales the skin and moves no flesh; leave `arms` out while a visitor leads the character by the hand.
+
+### Water, breath and heartbeat
 
 **Water** is told to `flesh.moment` whenever it changes, in the axes of the bones, in metres, litres a minute and degrees C:
 
@@ -139,6 +157,10 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Skin above muscles and tendons (squats, curls, twists, bends, walking) | 7.2 mm down to 14.1 mm up |
 | Inside of an elbow bent by 100 degrees while the arm pulls | the skin moves by less than 1 mm there, by 9 mm on the upper arm: on the inside of a bent elbow or knee skin lies on skin, and nothing rises |
 | Skin above muscles of somebody who stands relaxed | does not move at all; when an engine lets them shift their weight or look about, up to 0.7 mm on Alex, 0.4 mm on Sam |
+| Contact: a flat thing 20 mm deep in the chest, the back or the seat of Alex | 0 to 1.4 mm of it are left on the back and the chest, 9 of 28 mm where somebody sits, as bone is near there; the skin beside it rises by 6 to 16 mm. Sam, with less flesh in front and points farther apart: 10 of 20 mm on the chest, 15 of 29 on the seat, below 1 mm on the back |
+| Contact: a forearm 24 mm deep in the chest of Alex, 11 mm on Sam | 3 and 4 mm are left; nothing half a second after it is gone |
+| Contact: volume | 110 to 560 cm³ move aside, and the whole body differs by 3 to 19 cm³ from the one without contact, 0.05 % at most |
+| Contact: somebody who stands relaxed or walks (the engine's walk) | every number the same as without it |
 | Relief of muscles at full pull | grooves up to 2.1 mm deep, edges up to 2.1 mm high, the skin leans by up to 18 degrees; on the belly 1.3 mm at most. Left and right 0.1 mm apart at 95 of 100 places. Somebody who stands relaxed has none, at any number, and is drawn byte for byte the same |
 | Air breathed in, against growth of the closed skin and of the lungs | 0.5, 1.5 and 2.6 litres: within 0.2 % on all three |
 | Quiet breath | 15 a minute, 0.5 litres, diaphragm 13 to 24 mm, skin 6 to 8 mm |
@@ -251,6 +273,8 @@ In Chromium, one plain run of eight seconds of jumps on Alex, by the clock, with
 | Without muscles | 8.8, 11.4 |
 | With muscles and a shower | 14.4, 20.0 |
 
+What soft parts touch costs 0.2 ms of each moment as long as nothing is near, 0.3 to 0.4 ms with a box held to the chest or on a seat: in turns with and without it, of each moment the quickest of twelve runs, at 3.4 GHz.
+
 That is time of the worker. The page itself only mixes the two newest skins, for every picture it draws: `flesh.at` takes 0.1 to 0.15 ms of its thread for the 24,201 points of Alex, where a plain loop took 0.5 (middle one of 600 pictures in Node.js, in turns). While the skin comes in during the first 1.2 s, or in a browser that cannot do four numbers at once, it is the plain loop.
 
 The tests ask for 14 ms in the second row of the first table, as long as the processor runs at full pace; one that is too hot slows down, and then they say so and do not judge. By the clock a laptop as busy as this one does not keep to that. What somebody sees then is skin that comes a moment later; pictures do not wait for it.
@@ -276,7 +300,11 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 
 - The network is still a quarter to a third of the movement away from the simulation. It is a little lopsided: the two sides of Alex differ by up to 7 points of a hundred, depending on how the points happen to lie.
 - The volume of the body is not kept exactly while soft parts swing: up to 1.0 % off in the jumping test on Alex (the simulation itself: up to 0.4 %, in jumping jacks and running). The test allows 1.5 %.
-- Soft parts do not touch each other or a chair: the simulation knows no contact. Deep folds of the belly are only roughly right.
+- Contact is made by rule: the simulation that the network learned from knows none. Soft parts do not touch each other, and deep folds of the belly are only roughly right.
+- An upper arm that goes ahead close to the body still goes into the side of the chest: over the ribs flesh is thin and gives way by 2 cm at most. In a walk, a squat and sitting down on Alex up to 4 to 5 cm of the arm stay inside. The movement has to be changed for that: in those pictures the upper arm would have to stand out by 25 degrees instead of 6 to 11.
+- Hands are not felt yet, only arms down to the wrist. Things are boxes: a cup is felt as the box round it. What is longer than 90 cm in somebody's hands, a broom or a vacuum cleaner, is left out, as its box would be mostly air.
+- Seats, sofa and mattress count as firm. NeuralHome lets them sink in under somebody while they are drawn, by its own rule, so a small gap can show between a mattress and the body.
+- NeuralHome puts the lowest point of the hips on top of a seat, so a seat presses in by about 8 mm, less than in life.
 - Only the feet carry weight. Somebody who sits, lies or leans needs torques from an engine (`body.step(..., torque=...)`).
 - What somebody rests on is guessed: broad things under the hips, thighs, back, head and arms that lie low or lean back. Elbows on a table or a hand on a rail are not noticed; `rests=` tells it which parts lie on something.
 - Hard landings ask for more than the knee muscles have; they are then all tensed, and the rest is missing.

@@ -1,7 +1,8 @@
 // What lies under the skin of one character, moment by moment: soft parts that hang and swing (tissue.js), chest and belly that grow with the
-// breath, muscles that swell (muscles.js), the normals that belong to the skin as it is then, and how red, wet and cold it is (colour.js). It runs
-// anywhere, also without a page; flesh.js runs it in a worker.
+// breath, muscles that swell (muscles.js), dents where something presses (contact.js), the normals that belong to the skin as it is then, and how red,
+// wet and cold it is (colour.js). It runs anywhere, also without a page; flesh.js runs it in a worker.
 import { Colour } from './colour.js';
+import { Contact } from './contact.js';
 import { Muscles } from './muscles.js';
 import { load, read, Tissue } from './tissue.js';
 
@@ -54,6 +55,7 @@ export class Skin {
       this.leans = Uint32Array.from(d.one.keys()).filter((i) => as[d.one[i]] >= 0); // the points of the mesh that have a part in the relief
       this.leanAs = this.leans.map((i) => as[d.one[i]]);
     }
+    this.contact = d.lay_at.length > 1 ? new Contact(d, this.points, faces) : null; // null: nothing is touched
     this.colour = d.zone_many ? new Colour(d, this.points) : null; // files made before 28 December 2026 have no zones
   }
 
@@ -172,17 +174,19 @@ export class Skin {
   }
 
   // One moment. bones: J x 12 in the order of `names`, dt: seconds since the last one, air: litres in the lungs on top of a quiet breath out.
-  // more: what the muscles want to know, see `step` in muscles.js
+  // more: what the muscles want to know, see `step` in muscles.js; and arms and holds: what is felt, see flesh.js
   // -> { offset, normals }, three numbers for each point: the offset is added to the points of the file before the bones move them; and tense, one for
   // each of `leans`: how much of the relief of the muscles shows there, or null while nobody pulls
   step(bones, dt, air = 0, offset = new Float32Array(3 * this.n), normals = new Float32Array(3 * this.n), more) {
     const { moving, turning, points, x, flat, home } = this;
     const lift = this.pull(bones, dt, more);
-    offset.set(this.tissue.step(bones, dt));
+    offset.set(this.tissue.step(bones, dt, this.contact && (() => this.contact.step(this.tissue, bones, dt, more))));
     this.breathe(air, offset);
     if (lift) this.flex(lift, offset);
+    if (this.contact) (this.contact.lifts(this.tissue, offset), this.contact.settles(this.tissue, offset));
     for (let k = 0; k < moving.length; k++) for (let i = 3 * moving[k], e = i + 3; i < e; i++) x[i] = points[i] + offset[i];
     const turned = this.normals(x);
+    this.contact?.turns(this.sum);
     normals.set(this.calm ?? home);
     for (let k = 0; k < turning.length; k++) mixed(home, turned, flat, normals, 3 * turning[k], 3 * turning[k]);
     return { offset, normals, tense: this.shows() };
@@ -271,6 +275,7 @@ export class Skin {
 
   clear() {
     this.tissue.clear();
+    this.contact?.clear();
     this.muscles?.clear();
   }
 }

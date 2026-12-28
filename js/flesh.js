@@ -30,7 +30,15 @@
 // muscles     false: none show; true: as in life; a number up to 2: so many times as far, for a slider. How firm the flesh is stays as in life.
 //             flesh.muscles = ... changes it later. A device that is too slow leaves them out by itself, for as long as it is
 // offset      metres, three for each point, to be added to the points of the file before the bones move them
-// press       flesh.press({ at, size, kpa }): something presses there from now on, until it is called with kpa: 0. The skin pales. at: number of a point
+// holds       in a moment: what is carried, [{ matrix, box }], as `home.inHands` of NeuralHome gives it: 12 numbers, three rows from its own frame to
+//             the room, and in that frame x, y, z of its middle, width, height and depth. Flesh gives way where it leans against the body
+// furnish     flesh.furnish(rows, { floor: 0 }): what stands in the room, once and whenever it changes: rows of x, y, z of the middle, width, height,
+//             depth, turn, as `home.surfaces` of NeuralHome gives them, and how high the floor is. Flesh is pressed flat where somebody sits, lies or
+//             leans on it, and takes as much room as before; see contact.js. Until it is called, nothing in the room is felt
+// arms        in a moment: true when the own arms are felt, too, from the shoulder to the wrist. Leave it out while somebody else moves them, as a
+//             visitor who leads the character by the hand: flesh gives way to the own body and to things, never to whoever looks on
+// press       flesh.press({ at, size, kpa }): something presses there from now on, until it is called with kpa: 0. The skin pales, and stays
+//             where it is: a finger on the picture moves no flesh. at: number of a point
 //
 // Draw a little more than one moment behind the newest one, so that the skin is there in time.
 
@@ -62,6 +70,9 @@ export async function createFlesh({ character, points, normals, faces, names = n
 
 /** is there surely no such file? No answer, or a server that is busy, says nothing about that */
 const gone = (file) => fetch(new URL(file, import.meta.url), { method: 'HEAD' }).then(({ status }) => status >= 400 && status < 500 && status !== 429, () => false); // prettier-ignore
+
+// plain lists, as a page may use its own again before the worker has them
+const carried = (holds) => holds?.map(({ matrix, box }) => ({ matrix: Array.from(matrix), box: Array.from(box) })) ?? null;
 
 // A page may only start workers of its own address. One that comes from elsewhere is brought in by a line that belongs to the page.
 function beside(file) {
@@ -177,7 +188,11 @@ class Flesh {
     this.#worker.postMessage({ t: 'press', at, size, kpa });
   }
 
-  moment({ time, bones, air = 0, values = null, water = null, effort = null, rests = null, helps = null }) {
+  furnish(rows, { floor = null } = {}) {
+    this.#worker.postMessage({ t: 'furnish', rows: Array.from(rows, (row) => Array.from(row)), floor });
+  }
+
+  moment({ time, bones, air = 0, values = null, water = null, effort = null, rests = null, helps = null, arms = false, holds = null }) {
     if (bones.length !== this.#many) throw new Error(`${this.#many} numbers, 12 for each bone, not ${bones.length}`);
     if (!(Math.abs(air) <= FULL)) throw new Error(`no lungs hold ${air} litres: air is what is in them on top of a quiet breath out, in litres`);
     if (time < this.#last) {
@@ -188,7 +203,19 @@ class Flesh {
     }
     this.#last = time;
     this.#litres(air);
-    this.#waiting.push({ run: this.#run, time, bones: Float32Array.from(bones), air, values, water, effort, rests, helps });
+    this.#waiting.push({
+      run: this.#run,
+      time,
+      bones: Float32Array.from(bones),
+      air,
+      values,
+      water,
+      effort,
+      rests,
+      helps,
+      arms,
+      holds: carried(holds),
+    });
     while (this.#waiting.length > MOMENTS || this.#waiting[0].run !== this.#run) this.#skip();
     this.#next();
   }

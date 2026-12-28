@@ -193,6 +193,7 @@ export class Tissue {
     this.moved = table(n * 4);
     this.skin = table((d.lay_at.length - 1) * 4);
     this.offset = table(d.one.length * 3);
+    this.sum = table(n * 3);
     for (const k of ['a', 'b', 'c', 'hold', 'still']) d[k] ??= table(n * 3);
     d.size ??= table(n);
     this.network = this.able = 'w_out' in d; // without the network every point is a spring of its own
@@ -568,7 +569,8 @@ export class Tissue {
     return out;
   }
 
-  step(matrices, dt) {
+  /** dents: what says how far every point is pushed on top of its own way, once the step is made; see contact.js */
+  step(matrices, dt, dents = null) {
     if (this.share !== (this.network ? 1 : 0)) {
       this.share = Math.min(Math.max(this.share + ((this.network ? 1 : -1) * Math.min(dt, 0.1)) / FADES, 0), 1);
       this.blend();
@@ -584,7 +586,7 @@ export class Tissue {
       this.was = [x, x];
       this.last = [x, axes];
       this.past = x;
-      return this.out();
+      return this.out(dents?.());
     }
     const [x0, axes0] = this.last;
     const before = this.past;
@@ -613,7 +615,7 @@ export class Tissue {
     this.wait = Math.max(this.wait - many * STEP, 0);
     this.last = [x, axes];
     this.past = x0;
-    return this.out();
+    return this.out(dents?.());
   }
 
   /** for bones that jump from one picture to the next: up to half of what is allowed nothing changes, more is held back */
@@ -625,9 +627,10 @@ export class Tissue {
     }
   }
 
-  out() {
+  out(dents = null) {
     const { d, n, moved, skin, offset } = this;
-    const u = this.u[0];
+    const u = dents ? this.sum : this.u[0];
+    if (dents) for (let k = 0; k < u.length; k++) u[k] = this.u[0][k] + dents[k];
     for (let i = 0; i < n; i++)
       for (let p = 0; p < 3; p++)
         moved[i * 4 + p] = d.frame[i * 9 + 3 * p] * u[i * 3] + d.frame[i * 9 + 3 * p + 1] * u[i * 3 + 1] + d.frame[i * 9 + 3 * p + 2] * u[i * 3 + 2];

@@ -532,6 +532,25 @@ check('nobody hears of a relief until somebody pulls', heard.join() === 'nothing
 check('it comes as a picture and a number for every point', grooves.data.length === 4 * grooves.size ** 2 && !grooves.mirrored && grooves.many === people.sam.mesh.points.length / 3 && grooves.most > 0); // prettier-ignore
 pulls.end();
 
+// what the room and the hands hold comes to the worker and is felt there; tests/contact.mjs looks at it closely
+const touched = await createFlesh({ character: bytes('alex'), ...alex.mesh, names });
+const direct = new Skin(await load(bytes('alex')), alex.mesh); // read anew: the skins above have worked in the memory of alex.file
+const chest = [3, 7, 11].map((k) => alex.stand[12 * alex.names.indexOf(direct.names[0]) + k]);
+const wall = [chest[0], 1.2, chest[2] - 0.32, 2, 2.4, 0.4, 0];
+const box = { matrix: [1, 0, 0, chest[0], 0, 1, 0, 1.1, 0, 0, 1, chest[2] + 0.1], box: [0, 0.12, 0.15, 0.3, 0.24, 0.3] };
+touched.furnish([wall], { floor: 0 });
+direct.contact.furnish([wall], 0);
+let felt = null;
+for (let k = 0; k < 20; k++) {
+  felt = direct.step(alex.stand, 1 / 30, 0, undefined, undefined, { arms: true, holds: [box] }).offset;
+  touched.moment({ time: k / 30, bones: other(alex.stand), arms: true, holds: [box] });
+  await until(() => touched.idle);
+}
+touched.at(0); // from the first look on the skin comes in
+const { offset: came } = touched.at(3); // and by then it has done so
+check('the page and js/skin.js feel the same', direct.contact.some && came.every((v, k) => Math.abs(v - felt[k]) < 1e-6));
+touched.end();
+
 slow = 450; // moments, then it is quick
 const lame = await createFlesh({ character: bytes('sam'), ...people.sam.mesh });
 const kept = [];

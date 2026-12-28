@@ -1,7 +1,7 @@
 // The skin of one character (skin.js), worked out beside the page: a moment takes several milliseconds, and the page has to draw meanwhile.
 // In:   { t: 'start', from, mesh, names, softness, bears, springs }, { t: 'soften', softness },
-//       { t: 'flex', muscles }, { t: 'press', at, size, kpa },
-//       { t: 'moment', run, time, bones, air, values, water, effort, rests, helps, offset, normals }, the last two to be used again
+//       { t: 'flex', muscles }, { t: 'press', at, size, kpa }, { t: 'furnish', rows, floor },
+//       { t: 'moment', run, time, bones, air, values, water, effort, rests, helps, arms, holds, offset, normals }, the last two to be used again
 // Out:  { t: 'here' }, { t: 'ready', names }, { t: 'none', text }, { t: 'skin', run, time, offset, normals, values, ms, springs, muscles }
 import { Pace } from './pace.js';
 import { skinOf } from './skin.js';
@@ -109,6 +109,7 @@ globalThis.onmessage = ({ data: m }) => {
   if (m.t === 'start') return void start(m).catch((e) => postMessage({ t: 'none', text: e.message }));
   if (!skin) return;
   if (m.t === 'moment') return moment(m);
+  if (m.t === 'furnish') return skin.contact?.furnish(m.rows, m.floor);
   if (m.t === 'press') return skin.colour?.press(m);
   if (m.t === 'soften') return skin.tissue.soften(m.softness);
   const same = Boolean(wanted.muscles) === Boolean(m.muscles);
