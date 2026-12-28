@@ -293,7 +293,7 @@ In Chromium, one plain run of eight seconds of jumps on Alex, by the clock, with
 | Without muscles | 8.8, 11.4 |
 | With muscles and a shower | 14.4, 20.0 |
 
-What soft parts touch costs 0.1 to 0.2 ms of each moment as long as nothing is near, 0.3 to 0.5 ms with a box held to the chest or on a seat: in turns with and without it, of each moment the quickest of twelve runs, at 3.4 GHz.
+What soft parts touch costs 0.15 ms of each moment as long as nothing is near, 0.4 ms with a box held to the chest, 0.7 to 0.8 ms on a seat, and 0.8 to 0.9 ms with both at once (95 of 100 moments below 1.0): in turns with and without it, of each moment the quickest of eight runs, at 3.3 to 3.4 GHz.
 
 That is time of the worker. The page itself only mixes the two newest skins, for every picture it draws: `flesh.at` takes 0.1 to 0.15 ms of its thread for the 24,201 points of Alex, where a plain loop took 0.5 (middle one of 600 pictures in Node.js, in turns). While the skin comes in during the first 1.2 s, or in a browser that cannot do four numbers at once, it is the plain loop.
 
