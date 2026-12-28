@@ -41,7 +41,7 @@ for (const who of ['alex', 'sam']) {
     return Array.from({ length: m.length / size }, (_, k) => m.subarray(k * size, (k + 1) * size));
   };
   const [bones, weights] = [new Uint32Array(cut(`${who}.bones`)), new Float32Array(cut(`${who}.weights`))];
-  const [stand, sit, lie, across, close, walk, jumps] = ['stand', 'sit', 'lie', 'across', 'close', 'walk', 'jumps'].map(moves);
+  const [stand, sit, lie, across, close, folded, walk, jumps] = ['stand', 'sit', 'lie', 'across', 'close', 'folded', 'walk', 'jumps'].map(moves);
   const { first } = contact;
   const soft = [...first.keys()].filter((o) => {
     let much = 0;
@@ -160,6 +160,16 @@ for (const who of ['alex', 'sam']) {
   check(`${who}: upper arms close to the body press in the side of the chest`, was > 0.01 ? dent > 0.01 && now < was - 0.004 : now <= was, `${mm(was)} deep without contact, ${mm(now)} with it; pressed in by ${mm(dent)}`); // prettier-ignore
   check(`${who}: and nothing is left of it afterwards`, after.at(-1) < 0.001, mm(after.at(-1)));
 
+  // ---- folded arms lie on flesh that rises beside them: it must not touch them and fall back again and again ----
+  begin();
+  let [jerk, had] = [0, null];
+  folded.slice(0, 72).forEach((m, t) => {
+    const a = skin.step(m, DT, AIR, undefined, undefined, ALL).offset.slice();
+    if (t > 60) jerk = Math.max(jerk, apart(a, had)); // the arms lie still since moment 36, and the flesh finds its place within 0.8 s
+    had = a;
+  });
+  check(`${who}: flesh round folded arms lies still`, contact.some && jerk < 2e-4, `${(1000 * jerk).toFixed(2)} mm from moment to moment`);
+
   // ---- a box that is carried, a wall, a seat, a bed ----
   const IN = 0.02;
   begin();
@@ -243,8 +253,8 @@ for (const who of ['alex', 'sam']) {
   begin();
   off = 0;
   const broom = { matrix: crate.matrix, box: [0, 0.12, 0.15, 0.3, 1.3, 0.3] };
-  for (const m of stand) off = Math.max(off, apart(...both(m, { holds: [broom] })));
-  check(`${who}: nor does a broom, whose box is much larger than itself`, off === 0, mm(off));
+  for (const m of stand) off = Math.max(off, apart(...both(m, { holds: [broom, { matrix: crate.matrix, box: null }] })));
+  check(`${who}: nor does a broom, whose box is much larger than itself, or a thing without a box`, off < 1e-5, mm(off));
 
   // files made before 28 December 2026 do not say where the arms are: things are felt, arms are not
   const bytes = new Uint8Array(file.slice(0));

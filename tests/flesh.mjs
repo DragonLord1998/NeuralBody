@@ -543,7 +543,7 @@ direct.contact.furnish([wall], 0);
 let felt = null;
 for (let k = 0; k < 20; k++) {
   felt = direct.step(alex.stand, 1 / 30, 0, undefined, undefined, { arms: true, holds: [box] }).offset;
-  touched.moment({ time: k / 30, bones: other(alex.stand), arms: true, holds: [box] });
+  touched.moment({ time: k / 30, bones: other(alex.stand), arms: true, holds: [box, { matrix: box.matrix, box: null }] });
   await until(() => touched.idle);
 }
 touched.at(0); // from the first look on the skin comes in

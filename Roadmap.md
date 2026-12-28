@@ -17,11 +17,11 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 
 ## In progress
 
-- [ ] The character's own hands count as well
 - [ ] A small network for soft tissue that is pressed, by the own arms, by things and by tight clothes (its training is being prepared)
 
 ## Next
 
+- [ ] The character's own hands press in as well: tried, and not good enough yet. Folded hands lie deeper than flesh can give way, so the movement has to keep them out first
 - [ ] Arms that keep clear of the side of the chest: where ribs are near, flesh cannot give way (the movement has to change)
 - [ ] Only one file for Alex again, once nobody loads the character from before any more
 - [ ] Smaller networks for slower devices (planned, no training has begun)

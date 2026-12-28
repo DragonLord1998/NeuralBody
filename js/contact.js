@@ -22,6 +22,7 @@ const LOST = 0.16; // and here it has
 const LONG = 0.9; // metres: a carried thing that is longer, a broom or a vacuum cleaner, fills so little of the box round it that it is left out
 const THINGS = 8; // boxes that are looked at in one moment
 const CRUMB = 1e-12; // cubic metres: a thousandth of a cubic millimetre is not passed on
+const ENOUGH = 1e-9; // where so much comes by, a place takes its full part of what is left over
 const SLICES = 16; // moments in which the whole skin is looked at once
 const STAYS = 0.35; // seconds that the skin at a place still lies on things after the last touch there: a point that just reaches one does so in one moment
 const STEEP = 3; // times as far as it is in the skin of a bar, a place goes at most
@@ -50,11 +51,13 @@ export class Contact {
     this.out = new Float64Array(3 * n); // the way out there
     for (const k of ['lost', 'kept', 'free', 'owed', 'paid']) this[k] = new Float32Array(n);
     this.now = new Uint32Array(n); // what is touched in this moment: a bit for each thing
-    this.seen = new Uint8Array(n);
+    this.seen = new Float32Array(n);
     this.way = [0, 0, 0];
     this.lists = []; // of points, used again in every moment
     this.things = [];
     this.since = new Float32Array(n).fill(9); // seconds since something touched a point or one next to it
+    this.cut = 0; // cubic metres that had risen in the last moment and could not stay
+    this.rose = new Float32Array(n); // metres that a point has risen in this moment
     this.lies = new Float32Array(n); // how far the skin there lies on what is near: 0..1
     this.more = new Float32Array(3 * n); // by breath and muscles, a moment ago
     this.feels = this.odd = false;
@@ -233,6 +236,7 @@ export class Contact {
     this.left = 0;
     this.since.fill(9);
     this.lies.fill(0);
+    this.cut = 0;
   }
 
   // One moment. tissue: it knows where its points are by now. arms: are the own ones felt. holds: [{ matrix, box }], what is carried
@@ -253,6 +257,7 @@ export class Contact {
     if (things.length && (this.press(things, false) || this.some)) {
       this.aside(ROUNDS);
       this.press(things, true); // what rises can touch, too
+      for (let i = 0; i < this.n; i++) this.cut += this.lost[i];
     }
     return this.some ? this.w : null;
   }
@@ -291,7 +296,8 @@ export class Contact {
   // pressed in are weighed against each other, too
   pays(stays) {
     const { n, w, room, owed, paid, lost, free: press } = this;
-    let more = 0; // room that is missing
+    let more = this.cut; // room that is missing: what sank back a moment ago will do so again, so others have to rise by that much more
+    this.cut = 0;
     let whole = 0;
     for (let i = 0, k = 0; i < n; i++, k += 3) {
       lost[i] = owed[i] - stays * paid[i];
@@ -477,6 +483,7 @@ export class Contact {
       if (meet(this, thing)) reach(thing);
     }
     for (const { matrix: m, box: b } of holds) {
+      if (!b) continue;
       const long = [0, 1, 2].map((c) => Math.hypot(m[c], m[4 + c], m[8 + c])); // a cushion that is carried can be flatter than it is
       if (long.some((l, c) => l * b[3 + c] > LONG)) continue;
       const turn = Array.from({ length: 9 }, (_, k) => m[4 * Math.floor(k / 3) + (k % 3)] / long[k % 3]);
@@ -511,7 +518,7 @@ export class Contact {
 
   // Flesh gives way in front of everything that is in it. -> has anything moved? lost: how much room each point lost
   press(things, again) {
-    const { q, out, lost, now, way } = this;
+    const { q, out, lost, now, way, rose } = this;
     if (again) lost.fill(0);
     this.left = 0;
     let any = false;
@@ -525,10 +532,32 @@ export class Contact {
         const deep = inside(thing, i, q[k], q[k + 1], q[k + 2], out[k], out[k + 1], out[k + 2], way);
         if (deep <= 0) continue;
         now[i] |= 1 << t;
+        if (again && rose[i] > 0 && this.sinks(thing, i)) continue;
         if (this.give(i, deep, way)) any = this.some = true;
       }
     }
     return any;
+  }
+
+  // What rose into a thing only goes back until it is out of it. Pushed aside like the rest it would be away from there in the next moment, rise once
+  // more, and so on: it would tremble. -> false if that is not enough
+  sinks(thing, i) {
+    const { q, w, out, rose, room, lost, way } = this;
+    const k = 3 * i;
+    const goes = (t) =>
+      inside(thing, i, q[k] - t * out[k], q[k + 1] - t * out[k + 1], q[k + 2] - t * out[k + 2], out[k], out[k + 1], out[k + 2], way);
+    let [less, more] = [0, rose[i]];
+    if (goes(more) > 0) return false;
+    for (let r = 0; r < 6; r++) {
+      const t = (less + more) / 2;
+      if (goes(t) > 0) less = t;
+      else more = t;
+    }
+    w[k + 2] -= more;
+    for (let p = 0; p < 3; p++) q[k + p] -= more * out[k + p];
+    rose[i] -= more;
+    lost[i] += more * room[k + 2];
+    return true;
   }
 
   // point i goes `deep` metres that way, or as far as it can
@@ -557,12 +586,13 @@ export class Contact {
 
   // The room that was lost goes from point to point until it finds places where nothing presses, and there the skin rises
   aside(rounds) {
-    const { n, w, q, out, now, lost, kept, free, seen, rises, room, d, part } = this;
+    const { n, w, q, out, now, lost, kept, free, seen, rises, rose, room, d, part } = this;
     const { near_at: at, near_of: of } = d;
     let { pool, next, list, then } = this;
     let rest = 0;
     let many = 0;
     seen.fill(0);
+    rose.fill(0);
     kept.fill(0);
     for (let i = 0; i < n; i++) {
       free[i] = now[i] ? 0 : Math.max(rises[i] - w[3 * i + 2], 0) * room[3 * i + 2]; // room for more
@@ -591,7 +621,8 @@ export class Contact {
           next[i] = 0;
           continue;
         }
-        seen[i] = 1;
+        // how much of it comes by here decides how far this place takes part below: a yes or no would flicker at the edge
+        seen[i] = Math.min(1, seen[i] + (Math.abs(much) - CRUMB) / ENOUGH);
         kept[i] += keep;
         free[i] -= keep;
         rest -= keep;
@@ -604,13 +635,13 @@ export class Contact {
     for (let j = 0; j < many; j++) pool[list[j]] = 0;
     // what found no place on the way is shared by all that were on it, as far as they have room
     let has = 0;
-    for (let i = 0; i < n; i++) if (seen[i]) has += free[i];
+    for (let i = 0; i < n; i++) has += seen[i] * free[i];
     const more = has > 0 ? Math.min(Math.max(rest / has, 0), 1) : 0;
     for (let i = 0, k = 0; i < n; i++, k += 3) {
       if (!seen[i] || !room[k + 2]) continue;
-      const up = (kept[i] + more * free[i]) / room[k + 2];
+      const up = (kept[i] + more * seen[i] * free[i]) / room[k + 2];
       if (!up) continue;
-      w[k + 2] += up;
+      w[k + 2] += rose[i] = up;
       q[k] += up * out[k];
       q[k + 1] += up * out[k + 1];
       q[k + 2] += up * out[k + 2];

@@ -26,22 +26,40 @@ def forearm_in_front(c, inward, up=0.12):
     def share(t):
         return movements.smooth(t / 1.2) if t < 2.0 else 1 - movements.smooth((t - 2.0) / 0.4)
 
+    return forearms(c, share, dict(l=[-np.sin(inward), up, np.cos(inward)]), 0.35, 0.2, 3.6, "forearm in front")
+
+
+def folded(c, inward):
+    """both arms are folded in front of the body, the right one a little above the left one, and go down again"""
+
+    def share(t):
+        return movements.smooth(t / 1.2) if t < 2.4 else 1 - movements.smooth((t - 2.4) / 0.4)
+
+    s, w = np.sin(inward), np.cos(inward)
+    return forearms(c, share, dict(l=[-s, 0.0, w], r=[s, 0.35, w]), 0.45, 0.1, 3.6, "arms folded")
+
+
+def forearms(c, share, ways, ahead, out, seconds, name):
+    """The upper arms go a little ahead and out, and each forearm is turned until it points the way given for it; share(t): how far all that has come"""
+
     def pose(t):
         p, u = movements.Pose(), share(t)
-        p.arm["l"] = [0.12 + 0.2 * u, 0.35 * u, 0.15 + 1.2 * u]
+        for q in ways:
+            p.arm[q] = [0.12 + out * u, ahead * u, 0.15 + 1.2 * u]
         return p
 
-    elbow, wrist, hips = (c.roles[k] for k in ("forearm_l", "hand_l", "hips"))
-    below = [j for j in range(len(c.parent)) if j == elbow or elbow in over(c, j)]
-    for k, (turns, places) in enumerate(frames(c, movements.build(c, pose, 3.6, "forearm in front"), 30)):
+    for k, (turns, places) in enumerate(frames(c, movements.build(c, pose, seconds, name), 30)):
         u, turns = share(k / 30), np.array(turns)
-        now, goal = places[wrist] - places[elbow], np.array([-np.sin(inward), up, np.cos(inward)])
-        now, goal = now / np.linalg.norm(now), goal / np.linalg.norm(goal)
-        goal = (1 - u) * now + u * goal
-        axis = np.cross(now, goal)
-        if np.linalg.norm(axis) > 1e-9:
-            turns[below] = turn(axis / np.linalg.norm(axis), np.arctan2(np.linalg.norm(axis), now @ goal)) @ turns[below]
-        yield turns, c.places(turns, places[hips])
+        for q, goal in ways.items():
+            elbow, wrist = c.roles[f"forearm_{q}"], c.roles[f"hand_{q}"]
+            below = [j for j in range(len(c.parent)) if j == elbow or elbow in over(c, j)]
+            now, goal = places[wrist] - places[elbow], np.array(goal)
+            now = now / np.linalg.norm(now)
+            goal = (1 - u) * now + u * goal / np.linalg.norm(goal)
+            axis = np.cross(now, goal)
+            if np.linalg.norm(axis) > 1e-9:
+                turns[below] = turn(axis / np.linalg.norm(axis), np.arctan2(np.linalg.norm(axis), now @ goal)) @ turns[below]
+        yield turns, c.places(turns, places[c.roles["hips"]])
 
 
 def arms_close(t):
@@ -88,6 +106,7 @@ def test_contact():
             ways = dict(stand=movements.stand(c, 1.5), jumps=movements.jumps(c, 2.0), sit=movements.sit(c, 1.5), lie=movements.lie(c, 1.5))
             all_ = {k: [c.matrices(*f) for f in frames(c, m, 30)] for k, m in ways.items()}
             all_ |= dict(walk=list(walking(c)), across=[c.matrices(*f) for f in forearm_in_front(c, 1.1 if c is alex() else 1.3)])
+            all_ |= dict(folded=[c.matrices(*f) for f in folded(c, 1.4)])
             all_ |= dict(close=[c.matrices(*f) for f in frames(c, movements.build(c, arms_close, 3.0, "arms close"), 30)])
             for k, moves in all_.items():
                 np.array(moves, np.float32).tofile(d / f"{name}_{k}.bin")

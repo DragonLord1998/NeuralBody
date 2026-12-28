@@ -157,9 +157,10 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Skin above muscles and tendons (squats, curls, twists, bends, walking) | 7.2 mm down to 14.1 mm up |
 | Inside of an elbow bent by 100 degrees while the arm pulls | the skin moves by less than 1 mm there, by 9 mm on the upper arm: on the inside of a bent elbow or knee skin lies on skin, and nothing rises |
 | Skin above muscles of somebody who stands relaxed | does not move at all; when an engine lets them shift their weight or look about, up to 0.7 mm on Alex, 0.4 mm on Sam |
-| Contact: a flat thing 20 mm deep in the chest, the back or the seat of Alex | 0 to 1.4 mm of it are left on the back and the chest, 9 of 28 mm where somebody sits, as bone is near there; the skin beside it rises by 6 to 16 mm. Sam, with less flesh in front and points farther apart: 10 of 20 mm on the chest, 15 of 29 on the seat, below 1 mm on the back |
+| Contact: a flat thing 20 mm deep in the chest, the back or the seat of Alex | 0 to 1.4 mm of it are left on the back and the chest, 9 of 28 mm where somebody sits, as bone is near there; the skin beside it rises by 7 to 17 mm. Sam, with less flesh in front and points farther apart: 10 of 20 mm on the chest, 15 of 29 on the seat, below 1 mm on the back |
 | Contact: a forearm 24 mm deep in the chest of Alex, 11 mm on Sam | 3 and 4 mm are left; nothing half a second after it is gone |
-| Contact: volume | 110 to 560 cm³ move aside, and the whole body differs by 3 to 19 cm³ from the one without contact, 0.05 % at most |
+| Contact: volume | 100 to 550 cm³ move aside, and the whole body differs by 1 to 22 cm³ from the one without contact, 0.05 % at most |
+| Contact: whoever keeps still | on a box, a wall, a seat or a bed the skin moves by less than 0.05 mm between two moments. Round folded arms the flesh finds its place within 0.8 s, and then moves by less than 0.15 mm |
 | Contact: somebody who stands relaxed or walks (the engine's walk) | every number the same as without it |
 | Relief of muscles at full pull | grooves up to 2.1 mm deep, edges up to 2.1 mm high, the skin leans by up to 18 degrees; on the belly 1.3 mm at most. Left and right 0.1 mm apart at 95 of 100 places. Somebody who stands relaxed has none, at any number, and is drawn byte for byte the same |
 | Air breathed in, against growth of the closed skin and of the lungs | 0.5, 1.5 and 2.6 litres: within 0.2 % on all three |
@@ -273,7 +274,7 @@ In Chromium, one plain run of eight seconds of jumps on Alex, by the clock, with
 | Without muscles | 8.8, 11.4 |
 | With muscles and a shower | 14.4, 20.0 |
 
-What soft parts touch costs 0.2 ms of each moment as long as nothing is near, 0.3 to 0.4 ms with a box held to the chest or on a seat: in turns with and without it, of each moment the quickest of twelve runs, at 3.4 GHz.
+What soft parts touch costs 0.1 to 0.2 ms of each moment as long as nothing is near, 0.3 to 0.5 ms with a box held to the chest or on a seat: in turns with and without it, of each moment the quickest of twelve runs, at 3.4 GHz.
 
 That is time of the worker. The page itself only mixes the two newest skins, for every picture it draws: `flesh.at` takes 0.1 to 0.15 ms of its thread for the 24,201 points of Alex, where a plain loop took 0.5 (middle one of 600 pictures in Node.js, in turns). While the skin comes in during the first 1.2 s, or in a browser that cannot do four numbers at once, it is the plain loop.
 

@@ -72,7 +72,7 @@ export async function createFlesh({ character, points, normals, faces, names = n
 const gone = (file) => fetch(new URL(file, import.meta.url), { method: 'HEAD' }).then(({ status }) => status >= 400 && status < 500 && status !== 429, () => false); // prettier-ignore
 
 // plain lists, as a page may use its own again before the worker has them
-const carried = (holds) => holds?.map(({ matrix, box }) => ({ matrix: Array.from(matrix), box: Array.from(box) })) ?? null;
+const carried = (holds) => holds?.flatMap(({ matrix, box }) => (box ? [{ matrix: Array.from(matrix), box: Array.from(box) }] : [])) ?? null; // of what has no box nobody knows how large it is
 
 // A page may only start workers of its own address. One that comes from elsewhere is brought in by a line that belongs to the page.
 function beside(file) {
