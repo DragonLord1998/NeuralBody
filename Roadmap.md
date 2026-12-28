@@ -16,6 +16,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] The file of the fuller Alex is strewn the way that comes nearest to the simulation: 34 and 33 % off on the two sides instead of 33 and 42
 - [x] Contact: chest, hips and seat give way to the character's own arms, the floor, furniture and carried things, keep their volume and come back (a page has to say what there is)
 - [x] Contact lies still on whoever rests, tested with moments from the flat of NeuralStudio; a cushion presses only lightly, and nothing presses further than flesh can give way
+- [x] A demo in the browser: movement, effort, softness, muscles, breath, heartbeat, blushing and sweat on Alex and Sam ([demo](https://dragonlord1998.github.io/NeuralBody/))
 
 ## In progress
 

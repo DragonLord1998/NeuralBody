@@ -2,6 +2,10 @@
 
 What lies under the skin: soft tissue, muscles that bulge, ribs and lungs that breathe.
 
+**[Open the demo](https://dragonlord1998.github.io/NeuralBody/)**. Alex or Sam stands, jogs, squats or dances, and you decide how hard that is. Heart and breath get faster, the skin flushes and sweats; softness and muscles have a slider each, and **Stiff** shows the same movement without any of it. It runs in the browser and needs WebGPU: a current Chrome, Edge, Safari or Firefox; on an iPad or iPhone, system version 26 or later. Nothing is installed.
+
+[![Alex jogs in the demo; beside it heartbeats, breaths, and sliders for effort, softness and muscles](docs/demo.webp)](https://dragonlord1998.github.io/NeuralBody/)
+
 Give it a rigged character and how it moves. It works out how hard every joint has to turn, which muscles do that, how the skin rises above them, how the soft parts swing, how the body breathes, and where the skin flushes and sweats. Everything comes from formulas and published measurements. It needs no scan and no anatomy model.
 
 ```sh
@@ -25,7 +29,7 @@ body.room["air"] = 8                     # degrees C
 
 **Where it stands (28 December 2026):** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page. Being prepared: a small network for flesh that tight clothes press. What is done, in progress and next: [Roadmap.md](Roadmap.md).
 
-## What works
+## Completed
 
 - [x] **Muscles.** 66 muscles and heads on each side. Torques come from the movement and the weight of 17 parts (Newton and Euler). The floor carries the feet; whoever sits or lies is carried by what is under them, which is found from the movement alone. The muscles share the work with the least sum of squared effort, start faster than they stop, and hold a little against each other. Every muscle keeps its volume, so shorter is thicker. One that pulls gets rounder as well, even if it stays as long as it is: thicker in its middle, thinner at its ends, [as measured on people](#muscles-against-people). Fat above it spreads and hides the bulge. Tendons stand out at wrist, neck, back of the knee and heel. What is finer than the points of a skin, the groove between two muscles or the edge where meat goes over into its tendon, is a small picture that a page lays on the skin while somebody pulls.
 - [x] **Breathing.** Twelve pairs of ribs on their own axes (pump handle above, bucket handle below), a diaphragm, a belly, two closed lungs. Work leaves an oxygen debt that is paid back while the breath calms down; neck and belly muscles help when it is hard.
@@ -47,6 +51,22 @@ from neuralbody.tissue import Tissue              # Tissue(c, use=("belly", "thi
 ```
 
 Soft regions: belly, chest, seat, thighs, upper_arms, calves (these are the default), flanks, back, forearms. `softer` makes a region softer than usual (up to about 1.7 was trained); it then swings more and hangs a little lower.
+
+## Planned
+
+In progress:
+
+- [ ] A small network for flesh that is pressed by the own arms, by things and by tight clothes. An exact simulation as its teacher works for one standing body; no training has begun
+
+Next:
+
+- [ ] Springs and network learned anew with the present Alex
+- [ ] The character's own hands press in as well
+- [ ] Arms that keep clear of the side of the chest
+- [ ] More points in the bust, for the edge of a tight neckline or a seam
+- [ ] Smaller networks for slower devices
+
+The full list, brought up to date with every change: [Roadmap.md](Roadmap.md).
 
 ## On a web page
 
@@ -76,6 +96,8 @@ The file belongs to one character as it is. It holds a sum of the points, and `c
 - `tense`: how much of it shows, a number for every point of the character. `null`, once, when nobody pulls any more: then there is nothing to draw, and it costs nothing.
 
 It grows with `flesh.muscles` up to 1.5 and stays there; beyond that skin looks lumpy. On a suit half of it shows, because firm cloth spans over grooves. On the belly there is no more than a soft line down the middle, the outer edges of the straight muscle and three faint lines across, alike on both sides. The lower half of the lower leg has none: there tendons lie side by side. Where a texture lays one piece of skin over another, only that is shown whose faces are drawn in their usual size (on Alex that takes it away at the inside of the thigh, at the top and just above the knee).
+
+The [demo](demo/main.js) of this repo is a short example of all that, with movements of NeuralMotion and a drawing of NeuralShaders. Breath and heart there are a short form of `breath.py` and `blood.py` ([demo/life.js](demo/life.js)); sweat comes six times sooner than in life. `node tests/demo.mjs` opens it in a real browser.
 
 ### What soft parts touch
 
@@ -342,15 +364,15 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 
 Seven repos that fit together. Each one is meant to work alone, and all of them will share one character format and one motion format.
 
-| Repo | What it does |
-| --- | --- |
-| [NeuralCharacterEngine](https://github.com/DragonLord1998/NeuralCharacterEngine) | Loads a character and moves it: balance, pushes, falls, getting up, blending, gaze, touch |
-| **NeuralBody** (you are here) | Soft tissue, muscles, tendons, ribs and lungs, and how much blood and sweat reach the skin |
-| [NeuralShaders](https://github.com/DragonLord1998/NeuralShaders) | How a character looks: skin, eyes, lips, nails, hair, sweat and wetness |
-| [NeuralMotion](https://github.com/DragonLord1998/NeuralMotion) | Turns text into animations that are cleaned, looped and ready to blend |
-| [NeuralCloth](https://github.com/DragonLord1998/NeuralCloth) | Cuts, sews and simulates clothes: fabrics, zips, buttons, belts, straps, elastic |
-| [NeuralHome](https://github.com/DragonLord1998/NeuralHome) | A furnished flat where a character can use everything |
-| [NeuralStudio](https://github.com/DragonLord1998/NeuralStudio) | Puts all parts together in one app |
+| Repo | What it does | Demo |
+| --- | --- | --- |
+| [NeuralCharacterEngine](https://github.com/DragonLord1998/NeuralCharacterEngine) | Loads a character and moves it: balance, pushes, falls, getting up, blending, gaze, touch | [open](https://dragonlord1998.github.io/NeuralCharacterEngine/) |
+| **NeuralBody** (you are here) | Soft tissue, muscles, tendons, ribs and lungs, and how much blood and sweat reach the skin | [open](https://dragonlord1998.github.io/NeuralBody/) |
+| [NeuralShaders](https://github.com/DragonLord1998/NeuralShaders) | How a character looks: skin, eyes, lips, nails, hair, sweat and wetness | [open](https://dragonlord1998.github.io/NeuralShaders/) |
+| [NeuralMotion](https://github.com/DragonLord1998/NeuralMotion) | Turns text into animations that are cleaned, looped and ready to blend | [open](https://dragonlord1998.github.io/NeuralMotion/) |
+| [NeuralCloth](https://github.com/DragonLord1998/NeuralCloth) | Cuts, sews and simulates clothes: fabrics, zips, buttons, belts, straps, elastic | [open](https://dragonlord1998.github.io/NeuralCloth/) |
+| [NeuralHome](https://github.com/DragonLord1998/NeuralHome) | A furnished flat where a character can use everything | [open](https://dragonlord1998.github.io/NeuralHome/) |
+| [NeuralStudio](https://github.com/DragonLord1998/NeuralStudio) | Puts all parts together in one app | [open](https://dragonlord1998.github.io/NeuralStudio/) |
 
 ## Characters
 

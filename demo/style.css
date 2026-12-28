@@ -1,0 +1,6 @@
+.signs { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 2px 14px; margin: 0; }
+.signs div { display: grid; }
+.signs dt { grid-row: 2; font-size: 14px; color: var(--quiet); }
+.signs dd { margin: 0; font-size: 22px; font-weight: 640; font-variant-numeric: tabular-nums; line-height: 1.2; }
+[data-side=bottom] .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+[data-side=right] .two { display: grid; gap: 14px; }
