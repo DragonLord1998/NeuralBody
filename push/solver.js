@@ -3,11 +3,14 @@
 import { NOW, solve } from './model.js';
 
 const EDGES = 4,
+  EXACT = 3e3, // weight of a N that comes from nowhere
+  STOP = 2e4, // weight of a joint that has come to its end
   FIRM = 8; // weight of a Nm that muscles do not have
 
 export class Wishes {
   constructor(nv, touches = 24) {
     this.nv = nv;
+    Object.assign(this, { exact: EXACT, firm: FIRM, stop: STOP });
     this.most = nv + EDGES * touches;
     this.H = new Float64Array(this.most * this.most);
     this.g = new Float64Array(this.most);
@@ -55,10 +58,10 @@ export class Wishes {
   }
 
   // the least of all that is asked, with pushes that are 0 or more: those that would pull are left out, and come back when they would push after all
-  settle(n) {
+  settle(n, first = false) {
     const { H, g, K, y, nv, most, x } = this,
       on = (this.on ??= new Uint8Array(most));
-    on.fill(1, 0, n);
+    if (first) on.fill(1, 0, n); // later ones begin with the pushes that were there at last
     const back = new Uint8Array(n);
     let good = false;
     for (let round = 0; round < 16; round++) {
@@ -92,8 +95,8 @@ export class Wishes {
     this.good = good;
   }
 
-  /** limits: [{ of: ways of moving, by: how much each counts, low, high }], what muscles can do there. M, h: as in Model. -> { a, torque, push }: torque for all ways (0 for the hips), push: 3 numbers for each touch */
-  answer(M, h, limits = null, exact = 300) {
+  /** stops: [{ i, least } or { i, most }]: joints at their end, and how they may still move. limits: [{ of: ways of moving, by: how much each counts, low, high }], what muscles can do there. M, h: as in Model. -> { a, torque, push }: torque for all ways (0 for the hips), push: 3 numbers for each touch */
+  answer(M, h, limits = null, stops = []) {
     const { H, g, nv, most, touches, x } = this,
       m = EDGES * touches.length,
       n = nv + m,
@@ -108,7 +111,7 @@ export class Wishes {
     });
     // the six ways of the hips have no muscles: weight, movement and the pushes have to agree there
     for (let r = 0; r < NOW; r++) {
-      const w = exact * (r < 3 ? 1 : 12);
+      const w = this.exact * (r < 3 ? 1 : 12);
       for (let i = 0; i < n; i++) {
         const a = i < nv ? M[nv * r + i] : -B[(i - nv) * nv + r];
         if (!a) continue;
@@ -117,7 +120,7 @@ export class Wishes {
       }
     }
     for (let e = 0; e < m; e++) H[(nv + e) * most + nv + e] += touches[(e / EDGES) | 0].cost;
-    this.settle(n);
+    this.settle(n, true);
     const torque = new Float64Array(nv),
       push = new Float64Array(3 * touches.length),
       ask = () => {
@@ -129,6 +132,30 @@ export class Wishes {
         }
       };
     ask();
+    // a joint that is at its end goes no further, and pushes back: without that a plan with a straight knee comes out quite differently
+    for (let round = 0; round < 2; round++) {
+      const more = stops.filter((s) => !s.on && (s.least !== undefined ? x[s.i] < s.least - 1 : x[s.i] > s.most + 1));
+      if (!more.length) break;
+      for (const s of more) ((s.on = true), this.own(s.i, s.least ?? s.most, this.stop));
+      this.settle(n);
+      ask();
+    }
+    // these joints together give so much and no more
+    const hold = (of, by, to) => {
+      const row = (this.row ??= new Float64Array(this.most));
+      row.fill(0);
+      let rest = to;
+      of.forEach((j, k) => {
+        rest -= by[k] * h[j];
+        for (let i = 0; i < nv; i++) row[i] += by[k] * M[nv * j + i];
+        for (let e = 0; e < m; e++) row[nv + e] -= by[k] * B[e * nv + j];
+      });
+      for (let i = 0; i < n; i++) {
+        if (!row[i]) continue;
+        g[i] += this.firm * row[i] * rest;
+        for (let j = 0; j <= i; j++) H[most * i + j] += this.firm * row[i] * row[j];
+      }
+    };
     // more than the muscles have cannot be asked: then the other wishes have to make do with what there is
     const held = new Set();
     for (let round = 0; round < 3 && limits; round++) {
@@ -140,21 +167,17 @@ export class Wishes {
         const to = t > high + 1 ? high : t < low - 1 ? low : null;
         if (to === null) return;
         (held.add(l), (more = true));
-        const row = (this.row ??= new Float64Array(this.most));
-        row.fill(0);
-        let rest = to;
-        of.forEach((j, k) => {
-          rest -= by[k] * h[j];
-          for (let i = 0; i < nv; i++) row[i] += by[k] * M[nv * j + i];
-          for (let e = 0; e < m; e++) row[nv + e] -= by[k] * B[e * nv + j];
-        });
-        for (let i = 0; i < n; i++) {
-          if (!row[i]) continue;
-          g[i] += FIRM * row[i] * rest;
-          for (let j = 0; j <= i; j++) H[most * i + j] += FIRM * row[i] * row[j];
-        }
+        hold(of, by, to);
       });
       if (!more) break;
+      this.settle(n);
+      ask();
+    }
+    // nor all of it at once, as one muscle does several things
+    for (let round = 0; round < 2 && limits?.bounds; round++) {
+      const found = limits.bounds(torque);
+      if (!found.length) break;
+      found.forEach(({ of, by, high }) => hold(of, by, high));
       this.settle(n);
       ask();
     }
