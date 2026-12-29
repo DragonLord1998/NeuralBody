@@ -179,7 +179,7 @@ Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it
 
 - **The world** is [MuJoCo](https://github.com/google-deepmind/mujoco), 500 times a second: 17 parts with the weights this repo works out, joints that end where they end in people, the floor, and the cube. Nothing holds or pulls Alex from outside; a test checks that.
 - **The muscles** are the 132 of `js/muscles.js`. A muscle pulls as hard as its size, its present length and its speed allow, and needs some hundredths of a second to come and go ([push/force.js](push/force.js)).
-- **The brain** ([push/brain.js](push/brain.js)) feels the body 0.09 s late, as nerves are. 125 times a second it asks for the torques that keep the weight above the feet, within what the muscles have and the floor can carry. Where that is not enough, a foot goes to the place where the fall ends.
+- **The brain** ([push/brain.js](push/brain.js)) feels the body 0.09 s late, as nerves are. 125 times a second it asks for the torques that keep the weight above the feet, within what the muscles have and the floor can carry. Where that is not enough, a foot goes to the place where the fall ends. Shoved over the foot that carries, the other leg crosses, round it and not through it. The plan knows that the gluteus medius that holds the pelvis on one leg turns the thigh as well, that a straight knee goes no further, and that muscles sometimes give less than was asked; what is missing for a while is asked for on top.
 - **The flesh** under the cube gives way and pushes back as a spring of the depth and firmness there; the skin is dented by `js/contact.js` as everywhere else.
 
 Sliders: 20 to 600 N, 8 to 40 cm, 1 to 40 kg. **Throw it** sends the cube off with the chosen force. **Muscles at work** shows every muscle, brighter the harder it pulls. On a phone the sliders fold away, so that the picture has most of the screen.
@@ -191,11 +191,12 @@ Whoever is pushed too hard falls and stays down until **Start again**. Getting u
 | Pushed by a cube | Result |
 | --- | --- |
 | Weights and forces of all joints, against MuJoCo | 0.0001 kg m² and 0.001 N the largest differences |
-| Standing for 4 s by muscles | sways 3.6 cm; the hardest muscle pulls with 21 % |
-| 60 N against the chest for 0.2 s, from 8 sides | 7 of 8 stay up, with up to 5 steps |
-| 90 N, the same | 4 of 8 stay up |
-| A cube of 5 kg held against the chest with 40 N | the first touch reaches 127 N and goes 37 mm deep |
-| Two seconds of that world on one core of a cloud computer | 0.34 s |
+| Standing for 4 s by muscles | sways 3.4 cm; the hardest muscle pulls with 21 % |
+| 60 N for 0.2 s against chest and hips, each from 16 sides | 31 of 32 stay up for 5 s |
+| 90 N, the same | 25 of 32; 17 before 29 December 2026, evening |
+| 120 N, the same | 12 of 32; 7 before |
+| A cube of 5 kg held against the chest with 40 N | the first touch reaches 124 N and goes 37 mm deep |
+| Two seconds of that world on one core of a cloud computer | 0.49 s in the test, right after its start |
 
 ## Measured
 

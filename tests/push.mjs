@@ -49,12 +49,12 @@ await part(() => {
   check('nothing pulls or holds it from outside', held === 0);
 });
 
-// 3: shoves
+// 3: shoves, many, as which side it stays up from changes with the smallest thing
 await part(() => {
-  for (const [force, least] of [[60, 7], [90, 4]]) {
-    const all = ways(8).map((way) => shove(world, { way, force }, { after: 3 })),
-      good = all.filter((a) => !a.fell).length;
-    check(`${force} N against the chest for 0.2 s, from 8 sides`, good >= least, `${good} of 8 stay up, ${all.map((a) => (a.fell ? 'x' : a.steps)).join(' ')} steps`);
+  for (const [force, least] of [[60, 29], [90, 22], [120, 9]]) {
+    const all = ['chest', 'hips'].flatMap((part) => ways(16).map((way) => shove(world, { way, force, part }, { after: 5 }))),
+      good = all.filter((a) => !a.fell);
+    check(`${force} N against chest and hips for 0.2 s, each from 16 sides`, good.length >= least, `${good.length} of 32 stay up for 5 s, ${good.filter((a) => a.steps < 2).length} of them with one step or none`);
   }
 });
 
