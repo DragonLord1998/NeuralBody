@@ -27,6 +27,7 @@
 //             [{ outline: [[x, z], ...], floor, height, warmth }], rubs: [{ at: [x, y, z], reach, dry }] }. In the axes of the bones, metres, litres a
 //             minute, degrees C. A shower or a tap, a bath, a towel; see water.js. Empty lists when it is turned off: the skin stays wet and dries
 // effort      { role: 0..1 }, how hard an engine says the joints work; muscles then tighten also where the movement does not show it
+// active      how tense every muscle is, 0..1, 132 numbers in the order of the file, where the page knows it, as push/ does: then nothing is guessed
 // rests       names of the parts of the body that lie on something, as in dynamics.py; left out, it is found out
 // helps       { muscle: 0..1 }, muscles that help to breathe, as `helpers()` of breath.py gives them
 // muscles     false: none show; true: as in life; a number up to 2: so many times as far, for a slider. How firm the flesh is stays as in life.
@@ -196,7 +197,7 @@ class Flesh {
     this.#worker.postMessage({ t: 'furnish', rows: Array.from(rows, (row) => Array.from(row)), floor });
   }
 
-  moment({ time, bones, air = 0, values = null, water = null, effort = null, rests = null, helps = null, arms = false, holds = null }) {
+  moment({ time, bones, air = 0, values = null, water = null, effort = null, rests = null, helps = null, active = null, arms = false, holds = null }) {
     if (bones.length !== this.#many) throw new Error(`${this.#many} numbers, 12 for each bone, not ${bones.length}`);
     if (!(Math.abs(air) <= FULL)) throw new Error(`no lungs hold ${air} litres: air is what is in them on top of a quiet breath out, in litres`);
     if (time < this.#last) {
@@ -217,6 +218,7 @@ class Flesh {
       effort,
       rests,
       helps,
+      active: active && Float32Array.from(active),
       arms,
       holds: carried(holds),
     });
