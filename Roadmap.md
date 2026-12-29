@@ -18,6 +18,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] Contact lies still on whoever rests, tested with moments from the flat of NeuralStudio; a cushion presses only lightly, and nothing presses further than flesh can give way
 - [x] A demo in the browser: movement, effort, softness, muscles, breath, heartbeat, blushing and sweat on Alex and Sam ([demo](https://dragonlord1998.github.io/NeuralBody/))
 - [x] What somebody wears carries the flesh: in a jog the chest swings half as far as before and keeps its shape
+- [x] Arms keep clear of the side of the chest while Alex walks and in the movements made for them: the movement changed, not the flesh (NeuralCharacterEngine, NeuralMotion)
 
 ## In progress
 
@@ -27,7 +28,6 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 
 - [ ] Teach springs and network anew with simulations of the present Alex, and with many ways to strew the points, so that it does not depend on luck. One number of a place (how soft it is further down the limb) must then keep its sign in the mirrored half of the training; so far it is turned round there
 - [ ] The character's own hands press in as well: tried, and not good enough yet. Folded hands lie deeper than flesh can give way, so the movement has to keep them out first
-- [ ] Arms that keep clear of the side of the chest: where ribs are near, flesh cannot give way (the movement has to change)
 - [ ] More points in the bust: about 28 mm lie between them now, which is too coarse for the edge of a tight neckline or a seam
 - [ ] Only one file for Alex again, once nobody loads the character from before any more
 - [ ] Smaller networks for slower devices (planned, no training has begun)

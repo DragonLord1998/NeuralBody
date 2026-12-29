@@ -38,6 +38,7 @@ body.room["air"] = 8                     # degrees C
 - [x] **What soft parts touch**, on a web page: the own forearms, a box that is carried, furniture, walls and the floor; a cushion presses only lightly, as it gives way itself. Flesh gives way in front of them and rises beside them, so that the body takes as much room as before, and comes back within half a second: see [below](#what-soft-parts-touch).
 - [x] **Soft tissue, muscles, breath and water on a web page**, in a worker, for any page that draws a character: see [below](#on-a-web-page).
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
+- [x] Arms keep clear of the side of the chest while Alex walks and in the movements made for them (NeuralCharacterEngine, NeuralMotion)
 
 Each part works alone:
 
@@ -62,7 +63,6 @@ Next:
 
 - [ ] Springs and network learned anew with the present Alex
 - [ ] The character's own hands press in as well
-- [ ] Arms that keep clear of the side of the chest
 - [ ] More points in the bust, for the edge of a tight neckline or a seam
 - [ ] Smaller networks for slower devices
 
