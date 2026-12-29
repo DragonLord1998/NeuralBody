@@ -19,9 +19,12 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] A demo in the browser: movement, effort, softness, muscles, breath, heartbeat, blushing and sweat on Alex and Sam ([demo](https://dragonlord1998.github.io/NeuralBody/))
 - [x] What somebody wears carries the flesh: in a jog the chest swings half as far as before and keeps its shape
 - [x] Arms keep clear of the side of the chest while Alex walks and in the movements made for them: the movement changed, not the flesh (NeuralCharacterEngine, NeuralMotion)
+- [x] A page where a cube pushes Alex: physics, 132 muscles that keep the balance, steps, falls, a switch that shows the muscles ([page](https://dragonlord1998.github.io/NeuralBody/push/))
 
 ## In progress
 
+- [ ] Push Alex: stay up under harder shoves (at present 60 N for 0.2 s from 7 of 8 sides, 90 N from 4)
+- [ ] Push Alex: get up from the floor by muscles alone. From kneeling it works in most tries, from a real fall not yet
 - [ ] A small network for soft tissue that is pressed, by the own arms, by things and by tight clothes. Its teacher, an exact simulation that is compared with pictures of how flesh hangs, how a tight dress presses it and how it swings after a hop, works for one standing body. Next come the examples to learn from; no training has begun
 
 ## Next

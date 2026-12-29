@@ -111,6 +111,7 @@ async function start() {
       segment([['on', 'Alive'], ['off', 'Stiff']], 'on', (v) => (set.on = v === 'on'), 'Compare'),
       segment([['alex', 'Alex'], ['sam', 'Sam']], 'alex', person, 'Character'),
     ),
+    el('a', { className: 'more', href: 'push/', textContent: 'Push Alex over with a cube' }),
   );
 
   let told = 0;

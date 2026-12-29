@@ -1,0 +1,49 @@
+// The page with the cube in a real browser: node tests/push_page.mjs [phone,sideways,tablet,desk] [folder for pictures]
+// NeuralShaders, NeuralMotion and NeuralCharacterEngine beside this folder
+import { visit } from '../../NeuralShaders/show/visit.mjs';
+
+await visit('NeuralBody/push', (process.argv[2] || 'phone,desk').split(','), async (page, check, size) => {
+  const slide = (name, value) => page.getByLabel(name, { exact: true }).evaluate((e, v) => ((e.value = v), e.dispatchEvent(new Event('input'))), value),
+    press = (name) => page.locator('#deck button:visible', { hasText: new RegExp(`^${name}$`) }).first().click(),
+    state = () => page.evaluate(() => ({ time: demo.now.time, cube: [...demo.now.q.slice(demo.now.nq, demo.now.nq + 3)], high: demo.now.q[1], state: demo.now.state, ms: demo.now.ms }));
+  await page.waitForFunction(() => demo.now?.time > 0.3, null, { timeout: 20000 });
+  const first = await state();
+  check('Alex stands and the world goes on', first.high > 0.9, `${first.ms.toFixed(1)} ms for a sixtieth of a second`);
+  if (size === 'phone') {
+    const free = () => page.evaluate(() => 1 - demo.show.goal.bottom / innerHeight),
+      small = await free();
+    await press('Sliders');
+    await page.waitForFunction((f) => 1 - demo.show.goal.bottom / innerHeight < f - 0.1, small, { timeout: 4000 }).catch(() => {});
+    check('the picture comes first, and the sliders are one touch away', small > 0.8 && (await free()) > 0.45, `${Math.round(100 * small)} %, with the sliders ${Math.round(100 * (await free()))} % free`);
+  }
+  await slide('Size', 0.3);
+  await slide('Weight', 1);
+  await slide('How hard it pushes', 1);
+  check('the sliders arrive', await page.evaluate(() => demo.set.size === 0.3 && Math.round(demo.set.mass) === 40 && Math.round(demo.hand.force) === 600));
+  await slide('Weight', 0.3);
+  await slide('How hard it pushes', 0.4);
+  // on the cube a finger moves the cube, and not the picture
+  await page.waitForFunction(() => Math.abs(demo.show.stage.free.bottom - demo.show.goal.bottom) < 1, null, { timeout: 15000 });
+  const [x, y] = await page.evaluate(() => demo.where()),
+    yaw = await page.evaluate(() => demo.show.stage.eye.yaw),
+    at = await page.evaluate(() => [...demo.hand.at]);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 10, y - 40, { steps: 4 });
+  await page.mouse.up();
+  const then = await page.evaluate(() => ({ at: demo.hand.at, yaw: demo.show.stage.eye.yaw }));
+  check('dragging the cube moves the cube only', then.at[1] > at[1] + 0.03 && then.yaw === yaw, `${(100 * (then.at[1] - at[1])).toFixed(0)} cm up`);
+  if (size === 'desk') {
+    const before = await page.evaluate(() => demo.hand.at[1]);
+    await page.keyboard.down('KeyE');
+    await page.waitForFunction((b) => demo.hand.at[1] > b + 0.03, before, { timeout: 8000 }).catch(() => {});
+    await page.keyboard.up('KeyE');
+    check('keys fly it', (await page.evaluate(() => demo.hand.at[1])) > before + 0.03);
+  }
+  await press('Muscles at work');
+  await page.waitForFunction(() => demo.now.ways, null, { timeout: 8000 }).catch(() => {});
+  check('the muscles show', await page.evaluate(() => demo.set.muscles && demo.now.ways?.length > 300 && Math.max(...demo.now.active) > 0.02));
+  await press('Skin');
+  if (size === 'phone') await press('Sliders');
+  await press('Start again');
+}, process.argv[3]);

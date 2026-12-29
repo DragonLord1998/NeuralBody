@@ -4,3 +4,4 @@
 .signs dd { margin: 0; font-size: 22px; font-weight: 640; font-variant-numeric: tabular-nums; line-height: 1.2; }
 [data-side=bottom] .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
 [data-side=right] .two { display: grid; gap: 14px; }
+.more { display: grid; place-items: center; min-height: 44px; border-radius: 14px; background: var(--well); color: inherit; font-weight: 600; text-decoration: none; }

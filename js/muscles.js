@@ -2,7 +2,7 @@
 // for one character from its prepared file; there the reasons and the sources are.
 //
 //   const muscles = new Muscles(d);                 // d: the file as `read` of tissue.js gives it
-//   muscles.step(bones, dt, { effort, rests, helps }); muscles.lift    // metres for every closed point, along its normal
+//   muscles.step(bones, dt, { effort, rests, helps, active }); muscles.lift    // metres for every closed point, along its normal
 //   muscles.names; muscles.active                   // how tense each is, 0..1
 const G = 9.81;
 const TONE = 0.015;
@@ -92,8 +92,18 @@ export class Muscles {
 
   // One moment. bones: 12 numbers for each bone of the file. effort: { role: 0..1 }, how hard an engine says the joints work; rests: names of the parts
   // that lie on something, [] for none, or nothing if it is to be found out; helps: { muscle: 0..1 }, as those that help in heavy breathing
-  step(bones, dt, { effort = null, rests = null, helps = null } = NOTHING) {
+  step(bones, dt, { effort = null, rests = null, helps = null, active = null } = NOTHING) {
     this.pose(bones);
+    if (active) {
+      // somebody knows already how tense each muscle is, as push/force.js, where the muscles do the work: nothing has to be guessed from the movement
+      this.ways();
+      this.levers();
+      (this.wants.set(active), this.active.set(active));
+      this.past = false;
+      this.tense(dt);
+      this.skin();
+      return this.lift;
+    }
     this.dynamics(dt, rests);
     this.ways();
     this.levers();
@@ -403,13 +413,19 @@ export class Muscles {
       }
   }
 
+  // how much of its strength a muscle has left at the length it has now
+  atLength(m) {
+    const { d, line } = this,
+      long = (line[m] - d.line[m]) / Math.max(d.meat_stand[m], d.fibre[m]);
+    return Math.exp(-((long / 0.55) ** 2)) * Math.cos(d.slant[m]);
+  }
+
   // ---- which muscles do it with the least effort ----
   share(effort, helps) {
-    const { d, n, w, need, size, lever, A, good, rows, from, least, line, load, fits, q } = this;
+    const { d, n, w, need, size, lever, A, good, rows, from, least, load, fits, q } = this;
     size.fill(0);
     for (let m = 0; m < n; m++) {
-      const long = (line[m] - d.line[m]) / Math.max(d.meat_stand[m], d.fibre[m]);
-      good[m] = Math.exp(-((long / 0.55) ** 2)) * Math.cos(d.slant[m]);
+      good[m] = this.atLength(m);
       for (let k = from[m]; k < from[m + 1]; k++) size[rows[k]] += 0.3 * Math.abs((A[k] = lever[k] * d.strong[m] * good[m]));
     }
     let hard = 0;

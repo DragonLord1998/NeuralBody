@@ -6,6 +6,8 @@ What lies under the skin: soft tissue, muscles that bulge, ribs and lungs that b
 
 [![Alex walks and then does squats; beside it the heart beats faster and the breaths become deeper](docs/demo.gif)](https://dragonlord1998.github.io/NeuralBody/)
 
+**[Push Alex with a cube](https://dragonlord1998.github.io/NeuralBody/push/)**: fly a cube into Alex, by finger or mouse. The flesh gives way, and 132 muscles bring Alex back to standing, with steps where they are needed: see [below](#pushed-by-a-cube).
+
 Give it a rigged character and how it moves. It works out how hard every joint has to turn, which muscles do that, how the skin rises above them, how the soft parts swing, how the body breathes, and where the skin flushes and sweats. Everything comes from formulas and published measurements. It needs no scan and no anatomy model.
 
 ```sh
@@ -39,6 +41,7 @@ body.room["air"] = 8                     # degrees C
 - [x] **Soft tissue, muscles, breath and water on a web page**, in a worker, for any page that draws a character: see [below](#on-a-web-page).
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
 - [x] Arms keep clear of the side of the chest while Alex walks and in the movements made for them (NeuralCharacterEngine, NeuralMotion)
+- [x] **A body that stands by its muscles**, on a [page of its own](https://dragonlord1998.github.io/NeuralBody/push/): a cube pushes it, it sways, steps or falls: see [below](#pushed-by-a-cube).
 
 Each part works alone:
 
@@ -57,6 +60,7 @@ Soft regions: belly, chest, seat, thighs, upper_arms, calves (these are the defa
 
 In progress:
 
+- [ ] Push Alex: stay up under harder shoves, and get up from the floor by muscles alone
 - [ ] A small network for flesh that is pressed by the own arms, by things and by tight clothes. An exact simulation as its teacher works for one standing body; no training has begun
 
 Next:
@@ -166,6 +170,32 @@ life.blood.pace = 6                       # sweat takes minutes in life; so it t
 **`air` on the page is in litres**, 0 to about 3. `Life.tell()` gives litres; `Lungs.air` and `Breath.air` are cubic metres, use `.litres` instead. `createFlesh` refuses more than 10 litres, and warns in the console when three breaths in a row stay below a hundredth of a litre. No breath at all is fine.
 
 Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it lies in this folder, a minute after every change. `browser.json` names what a page loads from there. [NeuralStudio](https://github.com/DragonLord1998/NeuralStudio) takes its parts that way.
+
+### Pushed by a cube
+
+[![Alex takes a step back as a blue cube pushes the chest; beside it the same moment with the muscles at work, bright where they pull hard](docs/push.webp)](https://dragonlord1998.github.io/NeuralBody/push/)
+
+[push/](push) is a page where nothing is played back. How Alex stands, sways and steps comes out of forces:
+
+- **The world** is [MuJoCo](https://github.com/google-deepmind/mujoco), 500 times a second: 17 parts with the weights this repo works out, joints that end where they end in people, the floor, and the cube. Nothing holds or pulls Alex from outside; a test checks that.
+- **The muscles** are the 132 of `js/muscles.js`. A muscle pulls as hard as its size, its present length and its speed allow, and needs some hundredths of a second to come and go ([push/force.js](push/force.js)).
+- **The brain** ([push/brain.js](push/brain.js)) feels the body 0.09 s late, as nerves are. 125 times a second it asks for the torques that keep the weight above the feet, within what the muscles have and the floor can carry. Where that is not enough, a foot goes to the place where the fall ends.
+- **The flesh** under the cube gives way and pushes back as a spring of the depth and firmness there; the skin is dented by `js/contact.js` as everywhere else.
+
+Sliders: 20 to 600 N, 8 to 40 cm, 1 to 40 kg. **Throw it** sends the cube off with the chosen force. **Muscles at work** shows every muscle, brighter the harder it pulls. On a phone the sliders fold away, so that the picture has most of the screen.
+
+Whoever is pushed too hard falls and stays down until **Start again**. Getting up by muscles alone is being learned (`push/rise.js`, `push/tools/way.mjs`): from kneeling onto one knee and up it works in most tries, from the heap somebody falls into it does not yet, so the page does not try.
+
+`node tests/push.mjs` checks the body, `node tests/push_page.mjs phone,sideways,tablet,desk` the page.
+
+| Pushed by a cube | Result |
+| --- | --- |
+| Weights and forces of all joints, against MuJoCo | 0.0001 kg m² and 0.001 N the largest differences |
+| Standing for 4 s by muscles | sways 3.6 cm; the hardest muscle pulls with 21 % |
+| 60 N against the chest for 0.2 s, from 8 sides | 7 of 8 stay up, with up to 5 steps |
+| 90 N, the same | 4 of 8 stay up |
+| A cube of 5 kg held against the chest with 40 N | the first touch reaches 127 N and goes 37 mm deep |
+| Two seconds of that world on one core of a cloud computer | 0.34 s |
 
 ## Measured
 
@@ -388,7 +418,7 @@ Both come with [NeuralCharacterEngine](https://github.com/DragonLord1998/NeuralC
 
 ## Built on
 
-Code: [NumPy](https://numpy.org) and [SciPy](https://scipy.org) (BSD), [NeuralCharacterEngine](https://github.com/DragonLord1998/NeuralCharacterEngine) (Apache 2.0, with [MuJoCo](https://github.com/google-deepmind/mujoco), Apache 2.0, which also checks the torques in the tests), [PyTorch](https://pytorch.org) (BSD) for training. No code, model or mesh of others is copied here; all shapes under the skin are made by formula.
+Code: [NumPy](https://numpy.org) and [SciPy](https://scipy.org) (BSD), [NeuralCharacterEngine](https://github.com/DragonLord1998/NeuralCharacterEngine) (Apache 2.0, with [MuJoCo](https://github.com/google-deepmind/mujoco), Apache 2.0, which also checks the torques in the tests), [PyTorch](https://pytorch.org) (BSD) for training. MuJoCo itself, 4.2.0 as its makers build it for browsers, lies in [push/lib](push/lib) for the page with the cube; no other code, model or mesh of others is copied here; all shapes under the skin are made by formula.
 
 Facts and figures:
 
@@ -397,6 +427,8 @@ Facts and figures:
 - Ribs: [Luu et al. 2021](https://doi.org/10.1152/japplphysiol.01046.2020), pump and bucket handle in quiet and full breaths
 - Sweat of each region: [Taylor and Machado-Moreira 2013](https://doi.org/10.1186/2046-7648-2-4). Highest heartbeat for an age: [Tanaka et al. 2001](https://doi.org/10.1016/s0735-1097(00)01054-8), and how it calms down: [Wang et al. 2006](https://doi.org/10.1109/iembs.2006.259568). Pressed skin: [Schriger and Baraff 1988](https://doi.org/10.1016/s0196-0644(88)80675-9). Warmth: the two-node model of Gagge, Fobelets and Berglund 1986
 - Fat from height and weight: [Deurenberg et al. 1991](https://doi.org/10.1079/bjn19910073). Heat of tensed muscle: [Umberger et al. 2003](https://doi.org/10.1080/1025584031000091678)
+
+For the page with the cube: how hip muscles keep their lever when the hip is bent is our own estimate, made so that a bent hip is stronger than a straight one, as [measured on people](https://pure.psu.edu/en/publications/joint-moment-angle-properties-of-the-hip-abductors-and-hip-extens/).
 
 Where the muscles run, how firm flesh is, how fat is spread and how strongly each place flushes are our own estimates. That goes for the chest too: 500 Pa (shear modulus) in front of the chest muscle is our choice, because published values lie far apart.
 
