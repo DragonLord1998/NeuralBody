@@ -95,7 +95,7 @@ export class Wishes {
     this.good = good;
   }
 
-  /** stops: [{ i, least } or { i, most }]: joints at their end, and how they may still move. limits: [{ of: ways of moving, by: how much each counts, low, high }], what muscles can do there. M, h: as in Model. -> { a, torque, push }: torque for all ways (0 for the hips), push: 3 numbers for each touch */
+  /** stops: [{ of, by, least }] or most: joints at their end, and how they may still move. limits: [{ of: ways of moving, by: how much each counts, low, high }], what muscles can do there. M, h: as in Model. -> { a, torque, push }: torque for all ways (0 for the hips), push: 3 numbers for each touch */
   answer(M, h, limits = null, stops = []) {
     const { H, g, nv, most, touches, x } = this,
       m = EDGES * touches.length,
@@ -134,9 +134,19 @@ export class Wishes {
     ask();
     // a joint that is at its end goes no further, and pushes back: without that a plan with a straight knee comes out quite differently
     for (let round = 0; round < 2; round++) {
-      const more = stops.filter((s) => !s.on && (s.least !== undefined ? x[s.i] < s.least - 1 : x[s.i] > s.most + 1));
+      const more = stops.filter((s) => {
+        if (s.on) return false;
+        const goes = s.of.reduce((a, i, k) => a + s.by[k] * x[i], 0);
+        return s.least !== undefined ? goes < s.least - 1 : goes > s.most + 1;
+      });
       if (!more.length) break;
-      for (const s of more) ((s.on = true), this.own(s.i, s.least ?? s.most, this.stop));
+      for (const s of more) {
+        s.on = true;
+        s.of.forEach((i, k) => {
+          g[i] += this.stop * s.by[k] * (s.least ?? s.most);
+          s.of.forEach((j, l) => j <= i && (H[most * i + j] += this.stop * s.by[k] * s.by[l]));
+        });
+      }
       this.settle(n);
       ask();
     }
@@ -181,6 +191,10 @@ export class Wishes {
       this.settle(n);
       ask();
     }
+    // too many ends and limits at once can leave no answer at all: then what comes out is wild, and what was asked a moment ago is better
+    const wild = Math.max(...torque.map(Math.abs)) > 250;
+    if (wild && this.last && (this.again = (this.again || 0) + 1) < 4) torque.set(this.last);
+    else ((this.again = 0), (this.last = torque.slice()));
     touches.forEach(({ rub }, t) => {
       const [a, b, c, d] = [0, 1, 2, 3].map((e) => x[nv + EDGES * t + e]);
       push.set([rub * (a - b), a + b + c + d, rub * (c - d)], 3 * t);

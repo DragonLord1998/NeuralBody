@@ -43,7 +43,7 @@ async function start() {
 
   const life = new Life({ quick: 3 }),
     moments = new Moments(),
-    set = { force: 150, size: 0.2, mass: 5, muscles: false },
+    set = { force: 150, size: 0.2, mass: 5, muscles: false, tries: false },
     keys = new Set(),
     hand = { at: [0.62, 1.2, 0.5], force: set.force },
     dragging = new Map();
@@ -116,11 +116,12 @@ async function start() {
       slider({ label: 'Weight', value: Math.log(set.mass) / Math.log(40), text: (u) => `${round(mass(u))} kg`, on: (u) => ((set.mass = mass(u)), tell()) }),
     ),
     segment([['off', 'Skin'], ['on', 'Muscles at work']], 'off', (v) => (set.muscles = v === 'on'), 'What shows'),
+    segment([['off', 'Stays down'], ['on', 'Tries to get up']], 'off', (v) => sim.postMessage({ t: 'up', tries: (set.tries = v === 'on') }), 'After a fall'),
     el('p', { className: 'keys', textContent: 'Drag the cube, and scroll while you hold it to move it nearer or farther. Or fly it: W A S D, Q down, E up.' }),
     el('a', { className: 'more', href: '../', textContent: 'Soft tissue, breath and sweat' }),
   );
   const hint = el('p', { id: 'hint', textContent: 'Drag the cube into Alex. A second finger moves it nearer or farther. Drag beside it to turn.' });
-  const down = 'Down. Getting up again by muscles is still being learned. Start again puts Alex back on both feet.';
+  const down = () => (set.tries ? 'Down. Alex tries to get up by muscles alone. Most tries fail so far.' : 'Down. Start again puts Alex back on both feet.');
   hint.className = 'first';
   document.body.append(hint);
   if (show.root.dataset.side === 'bottom') show.grip.click();
@@ -240,7 +241,7 @@ async function start() {
       dent.textContent = `${(m.touch.deep * 1000).toFixed(0)} mm`;
       does.textContent = m.state;
       const lost = m.state === 'lies';
-      if (lost !== (hint.textContent === down)) ((hint.hidden = !lost), (hint.className = ''), (hint.textContent = lost ? down : ''));
+      if (lost !== (hint.textContent === down())) ((hint.hidden = !lost), (hint.className = ''), (hint.textContent = lost ? down() : ''));
     }
     const tall = rig.height,
       hips = rig.where('hips');

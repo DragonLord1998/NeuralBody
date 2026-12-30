@@ -1,5 +1,6 @@
 // The body that stands by its muscles (push/), without a page: node tests/push.mjs [numbers,...]
 // NeuralShaders, NeuralMotion and NeuralCharacterEngine beside this folder
+import { readFile } from 'node:fs/promises';
 import { Model } from '../push/model.js';
 import { shove, ways, worldWith } from '../push/tools/alex.mjs';
 
@@ -28,7 +29,7 @@ await part(() => {
   me.dynamics();
   let [e, f] = [0, 0];
   for (let i = 0; i < nv; i++) {
-    f = Math.max(f, Math.abs(data.qfrc_bias[i] - me.h[i]));
+    f = Math.max(f, Math.abs(data.qfrc_bias[i] - data.qfrc_spring[i] - me.h[i]));
     for (let j = 0; j < nv; j++) e = Math.max(e, Math.abs(M[all * i + j] - (i === j ? m.dof_armature[i] : 0) - me.M[nv * i + j]));
   }
   check('weights and forces of all joints are those of MuJoCo', e < 1e-3 && f < 0.01, `${e.toExponential(1)} kg m2, ${f.toExponential(1)} N`);
@@ -49,16 +50,17 @@ await part(() => {
   check('nothing pulls or holds it from outside', held === 0);
 });
 
-// 3: shoves, many, as which side it stays up from changes with the smallest thing
-await part(() => {
-  for (const [force, least] of [[60, 29], [90, 22], [120, 9]]) {
-    const all = ['chest', 'hips'].flatMap((part) => ways(16).map((way) => shove(world, { way, force, part }, { after: 5 }))),
+// 3: shoves, many, as which side it stays up from changes with the smallest thing. In a world of their own: what is left in one from before is such a thing
+await part(async () => {
+  const world = await worldWith('alex');
+  for (const [force, least] of [[60, 58], [90, 44], [120, 18]]) {
+    const all = ['chest', 'hips'].flatMap((part) => [0, 0.2].flatMap((turn) => ways(16, turn).map((way) => shove(world, { way, force, part }, { after: 5 })))),
       good = all.filter((a) => !a.fell);
-    check(`${force} N against chest and hips for 0.2 s, each from 16 sides`, good.length >= least, `${good.length} of 32 stay up for 5 s, ${good.filter((a) => a.steps < 2).length} of them with one step or none`);
+    check(`${force} N against chest and hips for 0.2 s, each from 32 sides`, good.length >= least, `${good.length} of 64 stay up for 5 s, ${good.filter((a) => a.steps < 2).length} of them with one step or none`);
   }
 });
 
-// 4 and 5: down, and there it lies still. On the page it stays down, until getting up again can be relied on
+// 4 and 5: down, and there it lies still. On the page it stays down unless told to try and get up, as that cannot be relied on yet
 for (const [name, way] of [['forward', [0, 1]], ['backward', [0, -1]]])
   await part(() => {
     brain.ways.stays = true;
@@ -101,6 +103,23 @@ await part(() => {
   world.step(2);
   const ms = performance.now() - began;
   check('two seconds of the world take less than one', ms < 1000, `${ms.toFixed(0)} ms`);
+});
+
+// 8: told to get up, it comes onto one knee by its muscles from how it really lay after two falls. How often it stands in the end is for push/tools/chain.mjs to count
+await part(async () => {
+  const lying = JSON.parse(await readFile(new URL('../push/tools/lying.json', import.meta.url)));
+  let high = 0;
+  brain.ways.stays = false;
+  for (const n of [2, 9]) {
+    const q = Float64Array.from(lying[n]);
+    world.reset(q);
+    brain.me.set(q, new Float64Array(nv));
+    world.hand = null;
+    brain.mode = 'fall';
+    for (let t = 0; t < 30; t += 0.1) (world.step(0.1), (high = Math.max(high, world.model.com[1])));
+  }
+  brain.ways.stays = true;
+  check('lying after a fall it gets at least onto one knee', high > 0.5, `weight ${high.toFixed(2)} m above the floor`);
 });
 
 console.log(bad ? `${bad} wrong` : 'all right');

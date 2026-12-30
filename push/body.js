@@ -8,18 +8,18 @@
 
 const less = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const side = (name) => (/_[lr]$/.test(name) ? name.slice(-1) : '');
-const kind = (name) => name.replace(/_[lr]$/, '');
+export const kind = (name) => name.replace(/_[lr]$/, '');
 
 // How far joints turn, in radians, and how much what is round them holds against any movement, in Nms. Ball joints: the largest angle from upright with
 // level arms; hinges: from, to. The rest (muscles, skin, ligaments well before the end) is not in here
-const JOINTS = {
+export const JOINTS = {
   spine: { ball: 0.75, damp: 3 },
-  chest: { ball: 0.6, damp: 3 },
+  chest: { ball: 0.6, damp: 3, holds: 60 }, // holds: Nm/rad, the rib cage. T1 to T12 with ribs bent the easier way give about 1 Nm a degree (PMC6016553, table 2, its three thirds one after the other)
   neck: { ball: 0.9, damp: 0.6 },
   upper_arm: { ball: 2.3, damp: 0.5 },
   thigh: { ball: 2.25, damp: 1.5 },
   forearm: { hinges: [[0, 2.5]], damp: 0.25 },
-  hand: { hinges: [[-1.25, 1.2], [-0.45, 0.45]], damp: 0.06 },
+  hand: { hinges: [[-1.5, 1.2], [-0.45, 0.45]], damp: 0.06 },
   shin: { hinges: [[0, 2.55]], damp: 0.9 },
   foot: { hinges: [[-0.75, 0.85], [-0.4, 0.4]], damp: 0.4 },
 };
@@ -177,7 +177,7 @@ export function solesOf(body) {
       m = name.endsWith('l') ? 1 : -1,
       [a, b] = m > 0 ? [x[0], x[4]] : [x[4], x[0]],
       at = (u, v) => [a + (b - a) * u, y[0], z[0] + (z[4] - z[0]) * v];
-    return { part: k, corners: [at(0.22, 0.04), at(0.72, 0.04), at(0.12, 0.9), at(0.94, 0.84)] };
+    return { part: k, corners: [at(0.22, 0.04), at(0.72, 0.04), at(0.12, 0.97), at(0.94, 0.92)] };
   });
 }
 
@@ -240,7 +240,7 @@ export function worldOf(body, { step = 0.002 } = {}) {
           p.up < 0
             ? '<freejoint name="hips"/>'
             : p.ball
-              ? `<joint name="${p.name}" type="ball" range="0 ${p.ball}" damping="${p.damp}" armature="0.004" solreflimit="0.03 1"/>`
+              ? `<joint name="${p.name}" type="ball" range="0 ${p.ball}" damping="${p.damp}" stiffness="${p.holds || 0}" armature="0.004" solreflimit="0.03 1"/>`
               : (p.hinges || []).map((r, i) => `<joint name="${p.name}${i || ''}" type="hinge" axis="${f(p.axes[i])}" range="${f(r)}" damping="${p.damp}" armature="0.003" solreflimit="0.03 1"/>`).join('');
       return `<body name="${p.name}" pos="${f(p.up < 0 ? p.at : less(p.at, parts[p.up].at))}">${joints}<inertial pos="${f(p.middle)}" mass="${f(p.mass)}" diaginertia="${f(p.inertia)}"/>${form[p.name].join('')}${parts.map((q, i) => (q.up === k ? write(i) : '')).join('')}</body>`;
     },

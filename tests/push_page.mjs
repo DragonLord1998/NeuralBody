@@ -44,6 +44,25 @@ await visit('NeuralBody/push', (process.argv[2] || 'phone,desk').split(','), asy
   await page.waitForFunction(() => demo.now.ways, null, { timeout: 8000 }).catch(() => {});
   check('the muscles show', await page.evaluate(() => demo.set.muscles && demo.now.ways?.length > 300 && Math.max(...demo.now.active) > 0.02));
   await press('Skin');
+  if (size === 'desk') {
+    // down, and up again if that is wanted. Whether Alex gets there is for tools/chain.mjs to count
+    // a browser without a graphics card draws a few pictures a second, and the world waits for them: so it is told to go on, 0.05 s each time
+    const comes = async (state, seconds) => {
+      const from = await page.evaluate(() => demo.now.time);
+      for (;;) {
+        const now = await page.evaluate(() => (Array.from({ length: 10 }, () => demo.sim.postMessage({ t: 'step', dt: 0.05, hand: null, muscles: false })), { state: demo.now.state, time: demo.now.time }));
+        if (now.state === state) return true;
+        if (now.time > from + seconds) return false;
+        await page.waitForTimeout(300);
+      }
+    };
+    await page.evaluate(() => demo.sim.postMessage({ t: 'throw', force: 3000 }));
+    check('a cube thrown hard enough knocks Alex down', await comes('lies', 8));
+    check('there Alex stays', !(await comes('gets up', 8)) && (await state()).state === 'lies');
+    await press('Tries to get up');
+    check('and tries to get up when told to', await comes('gets up', 40));
+    await press('Stays down');
+  }
   if (size === 'phone') await press('Sliders');
   await press('Start again');
 }, process.argv[3]);

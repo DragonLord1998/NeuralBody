@@ -1,5 +1,5 @@
 // The world of world.js beside the page, so that no picture waits for it.
-// In:  { t: 'start', d, body, wasm, up }, { t: 'step', dt, hand, muscles }, { t: 'cube', size, mass }, { t: 'throw', force }, { t: 'reset' }
+// In:  { t: 'start', d, body, wasm, up }, { t: 'step', dt, hand, muscles }, { t: 'cube', size, mass }, { t: 'throw', force }, { t: 'reset' }, { t: 'up', tries }
 // Out: { t: 'ready' }, { t: 'none', text }, { t: 'moment', time, q, active, ways, ... } for every sixtieth of a second
 import { createWorld } from './world.js';
 
@@ -21,6 +21,7 @@ onmessage = async ({ data: m }) => {
   if (m.t === 'cube') return world.cube(m);
   if (m.t === 'throw') return world.toss(m.force);
   if (m.t === 'reset') return world.reset();
+  if (m.t === 'up') return void (world.brain.ways.stays = !m.tries); // whoever is down stays there, or tries to get up
   world.hand = m.hand;
   owed = Math.min(owed + m.dt, 3 * EVERY); // a device that cannot keep up shows it slower, and does not fall behind
   const began = performance.now();

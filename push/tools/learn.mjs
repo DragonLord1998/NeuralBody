@@ -22,7 +22,7 @@ export const bad = (r) => (r.fell ? 4 - 0.3 * Math.min(4, r.after) : 0.12 * r.st
 if (!isMainThread) {
   const world = await worldWith('alex');
   parentPort.on('message', ({ id, habits, shoves }) => {
-    Object.assign(world.brain.habits, habits);
+    Object.assign(world.brain.usual, habits);
     parentPort.postMessage({ id, all: shoves.map((s) => shove(world, s, { after: 4 })) });
   });
   parentPort.postMessage({ ready: true });

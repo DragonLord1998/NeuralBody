@@ -60,7 +60,7 @@ Soft regions: belly, chest, seat, thighs, upper_arms, calves (these are the defa
 
 In progress:
 
-- [ ] Push Alex: stay up under harder shoves, and get up from the floor by muscles alone
+- [ ] Push Alex: get up from the floor by muscles alone nearly every time (now 5 of 48 falls within 90 seconds), and stay up under harder shoves
 - [ ] A small network for flesh that is pressed by the own arms, by things and by tight clothes. An exact simulation as its teacher works for one standing body; no training has begun
 
 Next:
@@ -184,19 +184,20 @@ Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it
 
 Sliders: 20 to 600 N, 8 to 40 cm, 1 to 40 kg. **Throw it** sends the cube off with the chosen force. **Muscles at work** shows every muscle, brighter the harder it pulls. On a phone the sliders fold away, so that the picture has most of the screen.
 
-Whoever is pushed too hard falls and stays down until **Start again**. Getting up by muscles alone is being learned (`push/rise.js`, `push/tools/way.mjs`): from kneeling onto one knee and up it works in most tries, from the heap somebody falls into it does not yet, so the page does not try.
+Whoever is pushed too hard falls and stays down until **Start again**. With **Tries to get up** Alex rolls over, comes onto hands and knees, tucks the toes under, comes up onto both knees, puts one foot forward and stands up over it, all by the same muscles. After a failed try Alex lies still for a moment and tries again. **Most tries still fail**: of 48 real falls, 5 end in standing (for ten seconds at least) within 90 seconds. The weak spot is the last rise, over one foot that often lands on its toes and not flat. That is why it is off at first. The way up is drawn by `push/tools/way.mjs` and practised in parts with `push/tools/learn_up.mjs`; `push/tools/chain.mjs` counts who gets up.
 
 `node tests/push.mjs` checks the body, `node tests/push_page.mjs phone,sideways,tablet,desk` the page.
 
 | Pushed by a cube | Result |
 | --- | --- |
 | Weights and forces of all joints, against MuJoCo | 0.0001 kg m² and 0.001 N the largest differences |
-| Standing for 4 s by muscles | sways 3.4 cm; the hardest muscle pulls with 21 % |
-| 60 N for 0.2 s against chest and hips, each from 16 sides | 31 of 32 stay up for 5 s |
-| 90 N, the same | 25 of 32; 17 before 29 December 2026, evening |
-| 120 N, the same | 12 of 32; 7 before |
-| A cube of 5 kg held against the chest with 40 N | the first touch reaches 124 N and goes 37 mm deep |
-| Two seconds of that world on one core of a cloud computer | 0.49 s in the test, right after its start |
+| Standing for 4 s by muscles | sways 4.2 cm; the hardest muscle pulls with 20 % |
+| 60 N for 0.2 s against chest and hips, each from 32 sides | 64 of 64 stay up for 5 s |
+| 90 N, the same | 47 of 64; between 43 and 47 depending on what happened in that world before |
+| 120 N, the same | 27 of 64 |
+| Getting up after a fall, 48 falls, 90 s each | 5 stand for at least 10 s |
+| A cube of 5 kg held against the chest with 40 N | the first touch reaches 127 N and goes 37 mm deep |
+| Two seconds of that world on one core of a cloud computer | 0.40 s in the test, right after its start |
 
 ## Measured
 

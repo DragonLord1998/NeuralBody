@@ -44,7 +44,7 @@ export class Muscles {
     zeros({ R: 9 * p, at: 3 * p, x: 3 * p, R1: 9 * p, at1: 3 * p, x1: 3 * p, v: 3 * p, L: 3 * p, a: 3 * p, dL: 3 * p, on: p, low: p });
     zeros({ F: 3 * p, M: 3 * p, torque: 3 * p, push: d.sole_of.length, feet: 3 * d.sole_of.length, side: 2 });
     zeros({ P: 3 * h, f: 3 * h, line: n, rounder: n, axis: 3 * w, need: w, size: w, good: n, least: n, wants: n, amount: n, q: n, fits: w, load: w });
-    zeros({ K: w * w, guess: w, tryx: w, left: w, move: w, s: n });
+    zeros({ K: w * w, guess: w, along: n, left: w, move: w, s: n });
     this.active = new Float64Array(n).fill(TONE);
     this.length = Float64Array.from(d.usual);
     this.pull = new Float64Array(n);
@@ -489,48 +489,54 @@ export class Muscles {
 
   // the smallest sum of squares that turns the joints as needed: Newton's method on the pulls of the joints, as `share` in muscles.py
   newton(goal) {
-    const { n, w, A, rows, from, least, wants, K, guess, tryx, left, move, s } = this;
+    const { n, w, A, rows, from, least, wants, K, guess, along, left, move, s, loose = LOOSE } = this;
     const look = (x) => {
-      let high = 0;
-      for (let i = 0; i < w; i++) {
-        left[i] = LOOSE * x[i] - goal[i];
-        high += (0.5 * LOOSE * x[i] - goal[i]) * x[i];
-      }
+      for (let i = 0; i < w; i++) left[i] = loose * x[i] - goal[i];
       for (let m = 0; m < n; m++) {
         let sum = 0;
         for (let k = from[m]; k < from[m + 1]; k++) sum += A[k] * x[rows[k]];
         const a = Math.min(Math.max(sum, least[m]), 1);
         ((s[m] = sum), (wants[m] = a));
-        high += sum * a - 0.5 * a * a;
         for (let k = from[m]; k < from[m + 1]; k++) left[rows[k]] += A[k] * a;
       }
-      return high;
     };
-    let high = look(guess);
-    for (let round = 0; round < 30; round++) {
+    look(guess);
+    for (let round = 0; round < (this.rounds ?? 30); round++) {
       let off = 0;
       for (let i = 0; i < w; i++) off += left[i] * left[i];
       if (off < 1e-9) break;
       K.fill(0);
-      for (let i = 0; i < w; i++) K[w * i + i] = LOOSE;
+      for (let i = 0; i < w; i++) K[w * i + i] = loose;
       for (let m = 0; m < n; m++) {
         const slope = wants[m] > least[m] && wants[m] < 1 ? 1 : 1e-4;
         for (let k = from[m]; k < from[m + 1]; k++) for (let l = from[m]; l <= k; l++) K[w * rows[k] + rows[l]] += slope * A[k] * A[l]; // rows rise
       }
       move.set(left);
       solve(K, move, w);
-      let down = 0;
-      for (let i = 0; i < w; i++) down += left[i] * move[i];
-      let part = 1;
-      let next = high;
-      for (let t = 0; t < 12; t++) {
-        for (let i = 0; i < w; i++) tryx[i] = guess[i] - part * move[i];
-        next = look(tryx);
-        if (next <= high - 1e-4 * part * down + 1e-12) break;
-        part *= 0.4;
+      // as far along as it gets better: on this way the slope only ever rises
+      const slope = (t) => {
+        let sum = 0;
+        for (let i = 0; i < w; i++) sum -= (loose * (guess[i] - t * move[i]) - goal[i]) * move[i];
+        for (let m = 0; m < n; m++) sum -= along[m] * Math.min(Math.max(s[m] - t * along[m], least[m]), 1);
+        return sum;
+      };
+      for (let m = 0; m < n; m++) {
+        let sum = 0;
+        for (let k = from[m]; k < from[m + 1]; k++) sum += A[k] * move[rows[k]];
+        along[m] = sum;
       }
-      guess.set(tryx);
-      high = next;
+      const first = slope(0);
+      if (!(first < 0)) break;
+      let [a, b] = [0, 1];
+      while (b < 1e3 && slope(b) < 0) ((a = b), (b *= 4));
+      for (let t = 0; t < 14 && b - a > 1e-3 * b; t++) {
+        const c = (a + b) / 2;
+        if (slope(c) < 0) a = c;
+        else b = c;
+      }
+      const far = b === 1 && Math.abs(slope(1)) < 1e-3 * -first ? 1 : (a + b) / 2;
+      for (let i = 0; i < w; i++) guess[i] -= far * move[i];
+      look(guess);
     }
   }
 
