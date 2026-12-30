@@ -184,7 +184,7 @@ export class Wishes {
       ask();
     }
     // nor all of it at once, as one muscle does several things
-    for (let round = 0; round < (globalThis.X?.cuts ?? 2) && limits?.bounds; round++) {
+    for (let round = 0; round < 2 && limits?.bounds; round++) {
       const found = limits.bounds(torque);
       if (!found.length) break;
       found.forEach(({ of, by, high }) => hold(of, by, high));
@@ -192,8 +192,7 @@ export class Wishes {
       ask();
     }
     // too many ends and limits at once can leave no answer at all: then what comes out is wild, and what was asked a moment ago is better
-    const wild = Math.max(...torque.map(Math.abs)) > (globalThis.X?.wild ?? 250);
-    if (wild) this.wilds = (this.wilds || 0) + 1;
+    const wild = Math.max(...torque.map(Math.abs)) > 250;
     if (wild && this.last && (this.again = (this.again || 0) + 1) < 4) torque.set(this.last);
     else ((this.again = 0), (this.last = torque.slice()));
     touches.forEach(({ rub }, t) => {

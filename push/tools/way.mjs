@@ -112,7 +112,7 @@ export function find(brain, all, q, goals, like, rounds = 25) {
       };
     far = 0;
     for (const [name, goal] of Object.entries(goals)) {
-      if (name === 'turns' || name === 'solid' || name === 'snug' || !goal) continue;
+      if (name === 'turns' || name === 'solid' || !goal) continue;
       const [x, y, z, w = 1] = goal;
       const is = name === 'com' ? me.com : me.point(all[name].part, all[name].at),
         e = [x, y, z].map((v, i) => (v === null ? null : v - is[i]));
@@ -159,8 +159,8 @@ export function find(brain, all, q, goals, like, rounds = 25) {
         for (let j = 0; j < 3; j++) ((K[(nv + 1) * (r.v + j)] += 0.004), (g[r.v + j] += 0.004 * (B[j] * e[0] + B[3 + j] * e[1] + B[6 + j] * e[2])));
         const home = between([1, 0, 0, 0, 1, 0, 0, 0, 1], 0, B, 0),
           far = Math.hypot(...home),
-          most = JOINTS[kind(p.name)].ball - (goals.snug && kind(p.name) === 'spine' ? 0.15 : kind(p.name) === 'thigh' ? 0.3 : kind(p.name) === 'chest' && goals.solid ? 0.4 : 0.12);
-        const hard = goals.snug ? 30 : 3;
+          most = JOINTS[kind(p.name)].ball - (kind(p.name) === 'thigh' ? 0.3 : kind(p.name) === 'chest' && goals.solid ? 0.4 : 0.12);
+        const hard = 3;
         if (far > most) for (let j = 0; j < 3; j++) ((K[(nv + 1) * (r.v + j)] += hard), (g[r.v + j] += hard * (1 - most / far) * (B[j] * home[0] + B[3 + j] * home[1] + B[6 + j] * home[2])));
       } else
         for (let j = 0; j < r.many; j++) {
@@ -190,13 +190,11 @@ export const PLAN = {
   knee: { x: 0.12, z: -0.47 },
   feet: { x: 0.2, z: -0.89 }, // where the balls of the feet are put down, and how far out the knees are over them
   foot: { x: 0.23, z: -0.15 }, // where the right one is put down: its ball
-  walk: { x: 0.2, z: 0.13, far: -0.18, near: -0.42, in: 0.15 }, // hands: under the shoulders, then between the knees, each time nearer to the feet
-  ...JSON.parse(await readFile(new URL('./way.json', import.meta.url)).catch(() => '{}')).plan, // made easier by ease.mjs
+  walk: { x: 0.2, z: 0.13 }, // hands: under the shoulders
 };
 export function plan(p = PLAN) {
   const { hand, knee, feet, foot, walk } = p,
     palm = (s, z = hand.z, h = 0, w = 60, turns = 0) => ({ [`wrist_${s}`]: [(s === 'l' ? 1 : -1) * (turns || hand.x), H + h, z, w], [`palm_${s}`]: [(s === 'l' ? 1 : -1) * (turns || hand.x), H + h - 0.004, z + 0.055, turns ? 20 : w], [`edge_${s}`]: turns && !h ? [null, H - 0.002, null, 20] : null }),
-    kneel = (s, w = 60) => ({ [`knee_${s}`]: [(s === 'l' ? 1 : -1) * knee.x, KNEE, knee.z, w] }),
     lie = knee.z + 0.25, // where the hips lie
     on = 0.26, // how far the hands go on ahead, so that the chest can stay low
     wide = 0.28, // from the middle to a knee that was drawn up
@@ -208,20 +206,15 @@ export function plan(p = PLAN) {
       return p;
     },
     foot_ = (s, z, h = 0, w = 60, knee = null) => ({ [`knee_${s}`]: knee && [(s === 'l' ? 1 : -1) * knee[0], ...knee.slice(1), 10], [`toe_${s}`]: [(s === 'l' ? 1 : -1) * feet.x, h, z, w], [`rim_${s}`]: h ? null : [null, 0, null, 20] }),
-    knees_ = (x) => ({ knee_l: [x, null, null, 5], knee_r: [-x, null, null, 5] }),
-    sole = (s) => ({ [`heel_${s}`]: [(s === 'l' ? 1 : -1) * feet.x, 0, feet.z - 0.171, 60] }),
     toes = (z, h = 0) => ({ ...foot_('l', z, h), ...foot_('r', z, h), ...Object.fromEntries(['l', 'r'].map((s, i) => [`knee_${s}`, [(i ? -1 : 1) * wide, KNEE, knee.z, 60]])) }),
     // hands in the air
     reach = (x, y, z) => ({ wrist_l: [x, y, z, 5], wrist_r: [-x, y, z, 5], palm_l: null, palm_r: null, edge_l: null, edge_r: null }),
-    free = { knee_l: null, knee_r: null },
     lies = { arm: 0.6, twist: 0.9, ahead: 0.1, elbow: 2.2, hand: -1.0, neck: -0.3, foot: 0.5, hip: 0, knee: 0.1, out: 0.05 },
     fours = { arm: 0.25, twist: 0.6, ahead: 1.4, elbow: 0.25, hand: -1.1, neck: -0.3, foot: 0, hip: 1.4, knee: 1.5, out: 0.05 },
     upright = { arm: 0.3, twist: 0.3, ahead: 0.5, elbow: 0.7, hand: 0, neck: 0, foot: -0.6, hip: 0.1, knee: 1.6, out: 0.35 },
     kneels = { arm: 0.25, twist: 0.3, ahead: 0.6, elbow: 0.7, hand: 0, neck: 0, foot: [-0.6, 0], hip: [0.1, 1.5], knee: [1.6, 1.5], out: [0.35, 0.05] },
-    table = { arm: 0.15, twist: 0.4, ahead: 1.45, elbow: 0.1, hand: -1.2, neck: -0.3, foot: 0, hip: 1.4, knee: 1.5, out: 0.2 },
-    bear = { arm: 0.2, twist: 0.4, ahead: 1.9, elbow: 0.3, hand: -0.9, neck: -0.2, foot: -0.4, hip: 1.9, knee: 1.5, out: 0.1 };
-  const heels = { arm: 0.3, twist: 0.3, ahead: 1.2, elbow: 0.3, hand: -0.6, neck: -0.2, foot: 0, hip: 1.6, knee: 2.3, out: 0.35 },
-    squat = { arm: 0.3, twist: 0.3, ahead: 1.3, elbow: 0.1, hand: -0.8, neck: -0.2, foot: -0.4, hip: 1.8, knee: 2.3, out: 0.4 };
+    table = { arm: 0.15, twist: 0.4, ahead: 1.45, elbow: 0.1, hand: -1.2, neck: -0.3, foot: 0, hip: 1.4, knee: 1.5, out: 0.2 };
+  const heels = { arm: 0.3, twist: 0.3, ahead: 1.2, elbow: 0.3, hand: -0.6, neck: -0.2, foot: 0, hip: 1.6, knee: 2.3, out: 0.35 };
   return [
     // one knee after the other is drawn up along the floor, wide, while chest and forearms still lie. The left one is where it will kneel on later
     { t: 0, like: lies, hips: [cx, 0.1, lie, 5], turns: { hips: [1.47, 3], chest: [1.05, 3] }, ...hands('l'), ...hands('r'), ...knees('l', 0.12, lie - 0.47), ...knees('r', 0.12, lie - 0.47) },
@@ -328,7 +321,7 @@ export function draw(world, keys, tell = null, begin = null, by = 1) {
       [a, b] = [full[at], full[at + 1]],
       s = smooth(Math.min(1, (t - a.t) / (b.t - a.t)), +!!keys[at].through, +!!keys[at + 1].through),
       mix = (x, y) => (x === null || y === null ? null : x + s * (y - x)),
-      goals = { turns: {}, solid: b.solid, snug: b.snug };
+      goals = { turns: {}, solid: b.solid };
     for (const k of names) {
       const [x, y] = [a[k], b[k]];
       if (x && y) goals[k] = x.map((v, j) => mix(v === null && j === 2 && y[j] !== null ? (spot[k] ?? null) : v, y[j]));

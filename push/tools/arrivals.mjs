@@ -6,7 +6,6 @@ import { worldWith } from './alex.mjs';
 import { crew } from './breed.mjs';
 import { plan, tweaked } from './way.mjs';
 
-globalThis.X = JSON.parse(process.env.X || '{}');
 const read = async (name) => JSON.parse(await readFile(new URL(name, import.meta.url))),
   [from, to, many = 1] = process.argv.slice(2).map(Number);
 
@@ -21,16 +20,9 @@ export function resume(world, u, { q, v, yaw, off }, shake = 0, seed = 1) {
   world.reset(is);
   world.data.qvel.set(v);
   me.set(is, Float64Array.from(v));
-  Object.assign(rise, { way: rise.ways.belly, name: 'belly', u, t: 1.2, rate: 1, stuck: 0, mark: null, yaw, off: [...off], rocked: 0 });
+  Object.assign(rise, { way: rise.ways.belly, name: 'belly', u, t: 1.2, rate: 1, stuck: 0, mark: null, yaw, off: [...off] });
   world.hand = null;
   brain.mode = 'up';
-}
-/** a pull on the chest while she rocks back onto her feet and stands up: only for practice, and it has to go down to nothing. N up, N back */
-export function helped(world, up = 0, back = 0) {
-  const { brain } = world,
-    { ways } = brain,
-    on = (up || back) && brain.mode === 'up' && ways.u > ways.stages[3].from + 0.5 && ways.short > 0;
-  world.push = on ? { part: brain.index.chest, force: [-back * Math.sin(ways.yaw), up, -back * Math.cos(ways.yaw)] } : null;
 }
 /** ... and the moment it is in */
 export const moment = ({ data, brain: { me, ways } }) => {
@@ -58,7 +50,7 @@ if (!process.argv[1]?.endsWith('arrivals.mjs')) {
     if (from && at) resume(world, keys[from].t, at, n ? 0.02 : 0, n);
     else lies(world, at);
     let t = 0;
-    while (t < 25 && brain.mode === 'up' && brain.ways.u < keys[to].t) (helped(world, X.up, X.back), world.step(0.02), (t += 0.02));
+    while (t < 25 && brain.mode === 'up' && brain.ways.u < keys[to].t) (world.step(0.02), (t += 0.02));
     // it does not count if she only falls past it
     const there = brain.mode === 'up' && brain.ways.u >= keys[to].t && brain.ways.lag < (to < 10 ? 0.35 : 0.18) && (to < 10 || brain.ways.beside < 0.14) ? moment(world) : null;
     // standing is as good as any row: but it has to last

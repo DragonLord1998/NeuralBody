@@ -1,9 +1,9 @@
 // The whole way up from how Alex really lay after a fall, with as many goes as it takes: node chain.mjs [how many] [seconds]
+// Only who is still on both feet ten seconds later has got up
 import { readFile } from 'node:fs/promises';
 import { isMainThread, parentPort } from 'node:worker_threads';
 import { worldWith } from './alex.mjs';
 import { crew } from './breed.mjs';
-globalThis.X = JSON.parse(process.env.X || '{}');
 const LYING = JSON.parse(await readFile(new URL('./lying.json', import.meta.url))),
   [many = 48, seconds = 60] = process.argv.slice(2).map(Number);
 if (!isMainThread) {
@@ -17,7 +17,7 @@ if (!isMainThread) {
     brain.mode = 'fall';
     let [t, up, best, goes, was] = [0, 0, 0, 0, 'fall'];
     const ends = [];
-    for (; t < seconds && up < 3; t += 0.05) {
+    for (; t < seconds && up < 10; t += 0.05) {
       world.step(0.05);
       if (brain.mode === 'up' && was !== 'up') (goes++, (best = 0));
       if (brain.mode === 'up') best = brain.ways.u;
@@ -25,7 +25,7 @@ if (!isMainThread) {
       up = brain.mode === 'stand' && world.model.com[1] > 0.85 * brain.high ? up + 0.05 : 0;
       was = brain.mode;
     }
-    parentPort.postMessage({ id, t, stood: up >= 3, goes, ends });
+    parentPort.postMessage({ id, t, stood: up >= 10, goes, ends });
   });
   parentPort.postMessage({ ready: true });
 } else {
