@@ -2,7 +2,7 @@
 // Nothing pushes or holds the body from outside: all it can do is lean on the floor with what touches it.
 import { hull, inside, margin } from './floor.js';
 import { about, between, G, Model, quat, quatOf, chain, solve } from './model.js';
-import { Rise } from './rise.js';
+import { mixed, Rise } from './rise.js';
 import { Wishes } from './solver.js';
 
 const LATE = 0.09; // seconds from skin, ears and joints to the muscles, by way of the brain
@@ -13,9 +13,15 @@ export const HABITS = {
   gain: 1.35, edge: 0.01058, whirl: 0.05453, still: 6.037, trunk: 2.837, firm: 400, ease: 6.621, limbs: 0.9829, weight: 2698, height: 22.91, soon: -0.004946, long: 0.3312, load: 0.0417, heavy: 0.2566, lift: 0.07752, quick: 44.11, foot: 63.21, bend: 39.8, out: 0.06791, on: 1.328, again: 0.0239, stiff: 0.01433, twice: 0.201, apart: 0.1561, around: 1.08, gently: 1.16, knee: 1.114, fold: 0.06004, hips: 10.5, over: 1.5, astray: -0.01, learns: 0.1, most: 1.5, waits: 0.35, doubt: 0.0112, settled: 0.6421,
 }; // prettier-ignore
 
+// Out of a lunge, before the usual habits hold again. gate: how far within the front foot the fall has to end before the one behind leaves, wait: seconds until
+// it leaves then, unfold: seconds until the legs are straight, tall: how firmly the height is kept meanwhile. Any other habit may be there too
+export const FIRST = { gate: 0, wait: 0, unfold: 1, tall: 120, back: 0 };
+
 export class Brain {
   constructor(body, soles, habits = {}, up = null, settle = null) {
-    this.habits = { ...HABITS, ...habits };
+    this.usual = { ...HABITS, ...habits };
+    this.habits = this.usual;
+    this.first = { ...FIRST, ...up?.first }; // for the first steps out of a lunge
     this.body = body;
     this.soles = soles; // left, right
     this.me = new Model(body); // what it believes
@@ -87,6 +93,7 @@ export class Brain {
     this.swing = null; // { side, t, long, from, to }
     this.calm = 0;
     this.steps = 0;
+    this.habits = this.usual;
     this.stiff = this.habits.stiff;
     this.want = this.stand.slice();
     this.rise = this.high - 0.004;
@@ -188,13 +195,34 @@ export class Brain {
     return margin(hull(this.feet.flatMap((f) => f.at.map((p) => [p[0], p[2]]))), this.goes);
   }
 
-  /** stands on both feet again, or nearly */
-  takes() {
+  /** how far within the foot in front, or whichever is nearer, the fall would end */
+  over() {
+    return Math.max(...this.feet.map((f) => margin(hull(f.at.map((p) => [p[0], p[2]])), this.goes)));
+  }
+
+  /** stands on both feet again, or nearly. steps: seconds until the foot far behind leaves for a step */
+  takes(steps = null) {
     this.mode = 'stand';
-    this.new = this.time + 1.5;
+    this.split = null;
+    this.new = this.time + (steps !== null && this.first.back ? 3 : 1.5);
+    this.habits = this.me.com[1] < 0.95 * this.high ? { ...this.usual, ...this.first } : this.usual;
     Object.assign(this, { swing: null, shift: null, calm: 0, landed: 9, last: undefined, heading: this.yaw, rise: Math.min(this.me.com[1] + 0.03, this.high - 0.004), stiff: this.habits.stiff });
     // one foot far behind: the weight goes over the one in front, and the other one follows
     const [l, r] = this.feet.map((f) => f.middle[0] * Math.sin(this.yaw) + f.middle[2] * Math.cos(this.yaw));
+    // unless it still moves on too fast for that: then the foot behind has to go at once
+    const { me, pace } = this,
+      front = this.feet[l < r ? 1 : 0].middle,
+      goes = [0, 2].map((i) => me.com[i] + me.vel[i] / pace);
+    this.unfolds = me.com[1] < 0.95 * this.high ? { t: 0, s: 0, from: this.at.slice(), low: me.com[1] } : null;
+    if (steps !== null) {
+      const s = l < r ? 0 : 1;
+      if (this.habits.back) return void (this.split = { s });
+      this.begin(s, this.habits.long, this.habits.lift, !this.habits.calmly);
+      this.swing.t = -steps;
+      this.swing.home = { x: 2 * this.wide, z: 0 };
+      return;
+    }
+    if (Math.hypot(goes[0] - front[0], goes[1] - front[2]) > 0.08) return;
     if (Math.abs(l - r) > 0.15) Object.assign(this, { shift: { s: l < r ? 0 : 1, t: 0 }, landed: -0.25 });
   }
 
@@ -234,7 +262,7 @@ export class Brain {
       up = clamp(60 * (this.rise - me.com[1]) - 13 * me.vel[1], -5, 6),
       { line, curl, middle, whirl } = me;
     this.push = push;
-    wishes.wish(middle, [a[0] - off[0] - line[0], up - line[1], a[1] - off[1] - line[2]], [habits.weight, habits.height, habits.weight]);
+    wishes.wish(middle, [a[0] - off[0] - line[0], up - line[1], a[1] - off[1] - line[2]], [habits.weight, habits.height * (this.unfolds ? habits.tall : 1), habits.weight]);
     // ---- turning as a whole is damped; when the feet cannot do it alone, arms and trunk swing
     const lost = Math.hypot(wish[0] - push[0], wish[1] - push[1]);
     this.lost = lost;
@@ -247,24 +275,34 @@ export class Brain {
     this.turnTo(index.head, face, 120, 20, 0.6);
     // ---- a foot on its way
     if (lifts) this.move(swing, feet[swing.side]);
-    this.posture(this.want, habits.bend, 1.7 * Math.sqrt(habits.bend), habits.limbs);
+    // coming out of a lunge the legs straighten bit by bit: at once would be a hop
+    this.posture(this.unfolds ? mixed(me, this.unfolds.from, this.want, this.unfolds.s) : this.want, habits.bend, 1.7 * Math.sqrt(habits.bend), habits.limbs);
     const answer = wishes.answer(me.M, me.h, this.limits, this.stops());
     this.hopes = [0, 2].map((r) => line[r] + answer.a.reduce((sum, v, i) => sum + middle[r * nv + i] * v, 0));
     return answer;
   }
 
-  /** hinges that are at their end, or will be in a moment: they can only come back */
-  stops() {
+  /** joints that are at their end, or will be in a moment: they can only come back */
+  stops(balls = false) {
     const found = [];
     for (const { part, q, v, ball, many } of this.me.order) {
-      if (ball || !many) continue;
-      const { hinges } = this.body.parts[part];
+      if (!many) continue;
+      const { hinges, ball: far } = this.body.parts[part];
+      if (ball) {
+        const s = this.at[q] < 0 ? -1 : 1,
+          sin = Math.hypot(this.at[q + 1], this.at[q + 2], this.at[q + 3]),
+          is = 2 * Math.atan2(sin, s * this.at[q]);
+        if (!balls || is < 0.5 * far) continue;
+        const by = [1, 2, 3].map((j) => (s * this.at[q + j]) / sin),
+          goes = by.reduce((x, u, j) => x + u * this.vel[v + j], 0);
+        if (is + 0.05 * goes > far - 0.02) found.push({ of: [v, v + 1, v + 2], by, most: 200 * (far - 0.02 - is) - 25 * goes });
+        continue;
+      }
       for (let j = 0; j < many; j++) {
         const [low, high] = hinges[j],
-          is = this.at[q + j],
-          goes = this.vel[v + j];
-        if (is + 0.05 * goes < low + 0.02) found.push({ i: v + j, least: 200 * (low + 0.02 - is) - 25 * goes });
-        else if (is + 0.05 * goes > high - 0.02) found.push({ i: v + j, most: 200 * (high - 0.02 - is) - 25 * goes });
+          [is, goes] = [this.at[q + j], this.vel[v + j]];
+        if (is + 0.05 * goes < low + 0.02) found.push({ of: [v + j], by: [1], least: 200 * (low + 0.02 - is) - 25 * goes });
+        else if (is + 0.05 * goes > high - 0.02) found.push({ of: [v + j], by: [1], most: 200 * (high - 0.02 - is) - 25 * goes });
       }
     }
     return found;
@@ -317,7 +355,7 @@ export class Brain {
 
   move(swing, foot) {
     const { me, wishes, J, habits, index } = this,
-      { part, middle: p } = foot,
+      { part, middle: p, low } = foot,
       left = Math.max(swing.long - swing.t, 0.05),
       round = swing.round ? Math.max(0.55 * swing.long - swing.t, 0.05) : left, // legs that cross: first past the other foot, then over
       [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)],
@@ -335,10 +373,10 @@ export class Brain {
       h = swing.high * Math.sin(s) ** 1 + 0.002,
       dh = (swing.high * Math.cos(s) * Math.PI) / swing.long,
       ddh = (-swing.high * Math.sin(s) * Math.PI ** 2) / swing.long ** 2;
-    a[1] = clamp(ddh + 500 * (h - p[1]) + 40 * (dh - vel[1]), -60, 60);
+    a[1] = clamp(ddh + 500 * (h - (this.habits.clear ? low : p[1])) + 40 * (dh - vel[1]), -60, 60);
     me.jac(part, p, J);
     wishes.wish(J, a.map((v, i) => v - d[i]), habits.foot * (swing.crosses ? habits.gently : 1)); // a leg that is thrown across takes the body with it
-    this.turnTo(part, turnY(swing.yaw), 350, 35, 3);
+    this.turnTo(part, turnY(swing.yaw), 350, 35, this.habits.flat ?? 3);
     // a straight leg cannot get shorter, however hard it is asked to: the knee bends first, and is nearly straight again when the foot comes down
     const shin = me.row[index['shin_' + 'lr'[swing.side]]],
       knee = 0.2 + habits.knee * Math.sin(Math.PI * Math.min(1, 1.25 * u));
@@ -349,7 +387,16 @@ export class Brain {
   steer(dt) {
     const { feet, goes, me } = this;
     this.heading ??= 0;
+    if (this.time > this.new) this.habits = this.usual;
     this.rise += (this.high - 0.004 - this.reach() - this.rise) * (1 - Math.exp(-dt / (this.time < this.new ? 0.5 : 0.08)));
+    if (this.unfolds) {
+      const { low } = this.unfolds,
+        T = this.habits.unfold,
+        s = Math.min(1, (this.unfolds.t += dt) / T);
+      this.unfolds.s = s * s * (3 - 2 * s);
+      this.rise = low + (this.high - 0.004 - (this.split ? this.reach() : 0) - low) * this.unfolds.s;
+      if (s >= 1) this.unfolds = null;
+    }
     const mid = [0, 2].map((i) => (feet[0].middle[i] + feet[1].middle[i]) / 2),
       side = [Math.cos(this.heading), -Math.sin(this.heading)], // to the left
       ahead = [Math.sin(this.heading), Math.cos(this.heading)];
@@ -382,11 +429,18 @@ export class Brain {
     }
     this.landed = (this.landed ?? 9) + dt;
     this.goal = mid;
+    // up out of a lunge with both feet where they are, the weight between them: the longest base there is
+    if (this.split) {
+      if (this.unfolds) {
+        const [a, b] = [feet[1 - this.split.s].middle, feet[this.split.s].middle];
+        this.goal = [0, 2].map((i) => a[i] + this.habits.back * (b[i] - a[i]));
+      } else this.split = null;
+    }
     const area = hull(feet.flatMap((f) => f.at.map((p) => [p[0], p[2]]))),
       safe = margin(area, goes);
     this.safe = safe;
     // ---- falling out of the feet: catch it
-    if (safe < this.habits.soon && this.landed > this.habits.again) {
+    if (safe < (this.split ? -0.06 : this.habits.soon) && this.landed > this.habits.again) {
       // either foot can go; the better one gets to where the fall ends, and the other one carries already
       const ways = [0, 1].map((s) => {
           const o = feet[1 - s].middle,
@@ -416,7 +470,7 @@ export class Brain {
       const m = margin(hull(feet[1 - s].at.map((p) => [p[0], p[2]])), goes);
       if (m > 0.012 && this.shift.t > 0.15) {
         this.shift = null;
-        this.begin(s, 0.42, 0.045, false);
+        this.begin(s, 0.42, this.unfolds ? 0.1 : 0.045, false);
         this.swing.home = { x: 2 * this.wide, z: 0 };
         this.round(this.swing, [o[0], o[2]], side, ahead, 2 * this.wide, 0);
         if (this.swing.round) this.swing.long = 0.6;

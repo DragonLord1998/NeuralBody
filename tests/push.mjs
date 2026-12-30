@@ -28,7 +28,7 @@ await part(() => {
   me.dynamics();
   let [e, f] = [0, 0];
   for (let i = 0; i < nv; i++) {
-    f = Math.max(f, Math.abs(data.qfrc_bias[i] - me.h[i]));
+    f = Math.max(f, Math.abs(data.qfrc_bias[i] - data.qfrc_spring[i] - me.h[i]));
     for (let j = 0; j < nv; j++) e = Math.max(e, Math.abs(M[all * i + j] - (i === j ? m.dof_armature[i] : 0) - me.M[nv * i + j]));
   }
   check('weights and forces of all joints are those of MuJoCo', e < 1e-3 && f < 0.01, `${e.toExponential(1)} kg m2, ${f.toExponential(1)} N`);

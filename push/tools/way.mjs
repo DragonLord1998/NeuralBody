@@ -2,6 +2,7 @@
 // chest and weight should be.   node tools/way.mjs [tell]
 import { readFile, writeFile } from 'node:fs/promises';
 import { isMainThread } from 'node:worker_threads';
+import { JOINTS, kind } from '../body.js';
 import { hull, margin } from '../floor.js';
 import { about, between, chain, quat, quatOf, solve } from '../model.js';
 import { mixed } from '../rise.js';
@@ -40,15 +41,49 @@ export function places(brain) {
   brain.soles.forEach(({ part, corners: [a, b, c, d] }, s) => {
     all[`heel_${'lr'[s]}`] = { part, at: mid(a, b) };
     all[`toe_${'lr'[s]}`] = { part, at: mid(c, d) };
+    all[`rim_${'lr'[s]}`] = { part, at: c }; // level with the toes the foot stands on its whole ball
   });
   for (const [s, m] of [['l', 1], ['r', -1]]) {
     all[`knee_${s}`] = { part: I[`shin_${s}`], at: [0, 0, 0] };
     all[`wrist_${s}`] = { part: I[`hand_${s}`], at: [m * 0.035, -0.01, 0] };
     all[`palm_${s}`] = { part: I[`hand_${s}`], at: [m * 0.09, -0.01, 0] };
+    all[`edge_${s}`] = { part: I[`hand_${s}`], at: [m * 0.06, -0.01, 0.06] }; // beside the thumb: level with the palm the whole hand lies flat
     all[`elbow_${s}`] = { part: I[`forearm_${s}`], at: [0, 0, 0] };
   }
   all.hips = { part: 0, at: [0, 0, 0] };
   return all;
+}
+
+// limbs that must not go through each other: [part, from, to, how thick], from and to as shares of the way to the next joint. As in `shapes` of ../body.js
+const LIMBS = { upper_arm: ['forearm', 0.036], forearm: ['hand', 0.03], hand: [null, 0.02], thigh: ['shin', 0.066], shin: ['foot', 0.048], head: [null, 0.085] };
+function solid(brain) {
+  const { parts } = brain.body,
+    I = brain.index,
+    bar = (k, s) => {
+      const [next, r] = LIMBS[k],
+        name = k === 'head' ? k : `${k}_${s}`,
+        at = parts[I[name]].at,
+        to = next ? parts[I[`${next}_${s}`]].at.map((v, i) => v - at[i]) : k === 'head' ? [0, 0.1, 0.02] : [(s === 'l' ? 1 : -1) * 0.08, 0, 0];
+      return { part: I[name], a: [0, 0, 0], b: to, r };
+    };
+  const both = (these, those) => these.flatMap((a) => those.map((b) => ({ arm: bar(a, 'r'), leg: bar(b, 'l'), out: 1 }))); // left of each other
+  return [
+    ...[...'lr'].flatMap((s) => ['thigh', 'shin'].flatMap((leg) => [...['upper_arm', 'forearm', 'hand'].map((arm) => ({ arm: bar(arm, s), leg: bar(leg, s), out: s === 'l' ? 1 : -1 })), { arm: bar('head'), leg: bar(leg, s), out: s === 'l' ? 1 : -1 }])),
+    ...both(['thigh', 'shin'], ['thigh', 'shin']),
+    ...both(['upper_arm', 'forearm', 'hand'], ['upper_arm', 'forearm', 'hand']),
+  ];
+}
+// where two bars come closest: shares of their lengths
+function closest(a, b, c, d) {
+  const u = b.map((v, i) => v - a[i]),
+    v = d.map((x, i) => x - c[i]),
+    w = a.map((x, i) => x - c[i]),
+    dot = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2],
+    [uu, uv, vv, uw, vw] = [dot(u, u), dot(u, v), dot(v, v), dot(u, w), dot(v, w)],
+    in1 = (x) => Math.max(0, Math.min(1, x)),
+    s = in1((uv * vw - vv * uw) / Math.max(1e-9, uu * vv - uv * uv)),
+    t = in1((uv * s + vw) / vv);
+  return [in1((uv * t - uw) / uu), t];
 }
 
 /** the joints that bring `goals` about, beginning at q: { place or com: [x, y, z, weight], turns: { part: [pitch, weight, lean to the left] } }, near to `like` */
@@ -77,7 +112,7 @@ export function find(brain, all, q, goals, like, rounds = 25) {
       };
     far = 0;
     for (const [name, goal] of Object.entries(goals)) {
-      if (name === 'turns') continue;
+      if (name === 'turns' || name === 'solid' || name === 'snug' || !goal) continue;
       const [x, y, z, w = 1] = goal;
       const is = name === 'com' ? me.com : me.point(all[name].part, all[name].at),
         e = [x, y, z].map((v, i) => (v === null ? null : v - is[i]));
@@ -92,6 +127,27 @@ export function find(brain, all, q, goals, like, rounds = 25) {
       me.jac(k, [0, 1, 2].map((i) => me.at[3 * k + i]), J, T);
       wish(T, between(R, 0, me.R, 9 * k), w);
     }
+    // arms between the knees, and nothing goes through anything else
+    if (goals.solid)
+      for (const { arm, leg, out } of (brain.solid ??= solid(brain))) {
+        const [a, b, c, d] = [me.point(arm.part, arm.a), me.point(arm.part, arm.b), me.point(leg.part, leg.a), me.point(leg.part, leg.b)],
+          [s, t] = closest(a, b, c, d),
+          p1 = a.map((v, i) => v + s * (b[i] - v)),
+          p2 = c.map((v, i) => v + t * (d[i] - v)),
+          n = p2.map((v, i) => v - p1[i] + (i ? 0 : out * 0.12)), // the leg is outside
+          l = Math.hypot(...n),
+          is = p2.reduce((x, v, i) => x + ((v - p1[i]) * n[i]) / l, 0),
+          need = arm.r + leg.r + 0.012;
+        if (is >= need) continue;
+        const [J1, J2] = [new Float64Array(3 * nv), new Float64Array(3 * nv)],
+          row = new Float64Array(nv);
+        (me.jac(arm.part, p1, J1), me.jac(leg.part, p2, J2));
+        for (let i = 0; i < nv; i++) for (let q = 0; q < 3; q++) row[i] += (n[q] / l) * (J2[nv * q + i] - J1[nv * q + i]);
+        for (let i = 0; i < nv; i++) {
+          g[i] += 30 * row[i] * (need - is);
+          for (let j = 0; j <= i; j++) K[nv * i + j] += 30 * row[i] * row[j];
+        }
+      }
     // near to a pose, and within what joints allow
     for (const r of me.order) {
       if (!r.many) continue;
@@ -101,6 +157,11 @@ export function find(brain, all, q, goals, like, rounds = 25) {
         (quat(like, r.q, A, 0), quat(q, r.q, B, 0));
         const e = between(A, 0, B, 0);
         for (let j = 0; j < 3; j++) ((K[(nv + 1) * (r.v + j)] += 0.004), (g[r.v + j] += 0.004 * (B[j] * e[0] + B[3 + j] * e[1] + B[6 + j] * e[2])));
+        const home = between([1, 0, 0, 0, 1, 0, 0, 0, 1], 0, B, 0),
+          far = Math.hypot(...home),
+          most = JOINTS[kind(p.name)].ball - (goals.snug && kind(p.name) === 'spine' ? 0.15 : kind(p.name) === 'thigh' ? 0.3 : kind(p.name) === 'chest' && goals.solid ? 0.4 : 0.12);
+        const hard = goals.snug ? 30 : 3;
+        if (far > most) for (let j = 0; j < 3; j++) ((K[(nv + 1) * (r.v + j)] += hard), (g[r.v + j] += hard * (1 - most / far) * (B[j] * home[0] + B[3 + j] * home[1] + B[6 + j] * home[2])));
       } else
         for (let j = 0; j < r.many; j++) {
           const [low, high] = p.hinges[j],
@@ -125,50 +186,89 @@ const H = 0.02, // height of wrist and palm on the floor
   KNEE = 0.05;
 export const PLAN = {
   // hands beside the chest, elbows out behind
-  hand: { x: 0.21, z: 0.12, back: -0.2 },
+  hand: { x: 0.21, z: 0.12 },
   knee: { x: 0.12, z: -0.47 },
-  foot: { x: 0.19, z: -0.19 }, // where the right one is put down: its ball
+  feet: { x: 0.2, z: -0.89 }, // where the balls of the feet are put down, and how far out the knees are over them
+  foot: { x: 0.23, z: -0.15 }, // where the right one is put down: its ball
+  walk: { x: 0.2, z: 0.13, far: -0.18, near: -0.42, in: 0.15 }, // hands: under the shoulders, then between the knees, each time nearer to the feet
+  ...JSON.parse(await readFile(new URL('./way.json', import.meta.url)).catch(() => '{}')).plan, // made easier by ease.mjs
 };
 export function plan(p = PLAN) {
-  const { hand, knee, foot } = p,
-    palm = (s, z = hand.z, h = 0, w = 60) => ({ [`wrist_${s}`]: [(s === 'l' ? 1 : -1) * hand.x, H + h, z, w], [`palm_${s}`]: [(s === 'l' ? 1 : -1) * hand.x, H + h - 0.004, z + 0.055, w] }),
+  const { hand, knee, feet, foot, walk } = p,
+    palm = (s, z = hand.z, h = 0, w = 60, turns = 0) => ({ [`wrist_${s}`]: [(s === 'l' ? 1 : -1) * (turns || hand.x), H + h, z, w], [`palm_${s}`]: [(s === 'l' ? 1 : -1) * (turns || hand.x), H + h - 0.004, z + 0.055, turns ? 20 : w], [`edge_${s}`]: turns && !h ? [null, H - 0.002, null, 20] : null }),
     kneel = (s, w = 60) => ({ [`knee_${s}`]: [(s === 'l' ? 1 : -1) * knee.x, KNEE, knee.z, w] }),
-    toes = (s, h = 0.027, w = 30) => ({ [`toe_${s}`]: [(s === 'l' ? 1 : -1) * knee.x, h, null, w] }),
-    flat = (h = 0, w = 60, z = foot.z) => ({ toe_r: [-foot.x, h, z, w], heel_r: [-foot.x, h, z - 0.171, w] }),
+    lie = knee.z + 0.25, // where the hips lie
+    on = 0.26, // how far the hands go on ahead, so that the chest can stay low
+    wide = 0.28, // from the middle to a knee that was drawn up
+    cx = 0, // the middle of who lies there
+    knees = (s, x, z, h = 0) => ({ [`knee_${s}`]: [cx + (s === 'l' ? 1 : -1) * x, KNEE + h, z, 60], [`toe_${s}`]: [cx + (s === 'l' ? 1 : -1) * (0.12 + 0.6 * (x - 0.12)), 0.027 + h, z - 0.595, 30] }),
+    hands = (s, on = 0, h = 0, turns = 0) => {
+      const p = palm(s, lie + hand.z + on, h, 60, turns);
+      for (const k in p) if (p[k]?.[0]) p[k][0] += cx;
+      return p;
+    },
+    foot_ = (s, z, h = 0, w = 60, knee = null) => ({ [`knee_${s}`]: knee && [(s === 'l' ? 1 : -1) * knee[0], ...knee.slice(1), 10], [`toe_${s}`]: [(s === 'l' ? 1 : -1) * feet.x, h, z, w], [`rim_${s}`]: h ? null : [null, 0, null, 20] }),
+    knees_ = (x) => ({ knee_l: [x, null, null, 5], knee_r: [-x, null, null, 5] }),
+    sole = (s) => ({ [`heel_${s}`]: [(s === 'l' ? 1 : -1) * feet.x, 0, feet.z - 0.171, 60] }),
+    toes = (z, h = 0) => ({ ...foot_('l', z, h), ...foot_('r', z, h), ...Object.fromEntries(['l', 'r'].map((s, i) => [`knee_${s}`, [(i ? -1 : 1) * wide, KNEE, knee.z, 60]])) }),
+    // hands in the air
+    reach = (x, y, z) => ({ wrist_l: [x, y, z, 5], wrist_r: [-x, y, z, 5], palm_l: null, palm_r: null, edge_l: null, edge_r: null }),
+    free = { knee_l: null, knee_r: null },
     lies = { arm: 0.6, twist: 0.9, ahead: 0.1, elbow: 2.2, hand: -1.0, neck: -0.3, foot: 0.5, hip: 0, knee: 0.1, out: 0.05 },
     fours = { arm: 0.25, twist: 0.6, ahead: 1.4, elbow: 0.25, hand: -1.1, neck: -0.3, foot: 0, hip: 1.4, knee: 1.5, out: 0.05 },
-    upright = { arm: 0.3, twist: 0.3, ahead: 0.5, elbow: 0.7, hand: 0, neck: 0, foot: 0.1, hip: 0.1, knee: 1.6, out: 0.05 },
-    kneels = { arm: 0.25, twist: 0.3, ahead: 0.6, elbow: 0.7, hand: 0, neck: 0, foot: [-0.5, 0], hip: [0.1, 1.5], knee: [1.6, 1.5], out: 0.05 };
+    upright = { arm: 0.3, twist: 0.3, ahead: 0.5, elbow: 0.7, hand: 0, neck: 0, foot: -0.6, hip: 0.1, knee: 1.6, out: 0.35 },
+    kneels = { arm: 0.25, twist: 0.3, ahead: 0.6, elbow: 0.7, hand: 0, neck: 0, foot: [-0.6, 0], hip: [0.1, 1.5], knee: [1.6, 1.5], out: [0.35, 0.05] },
+    table = { arm: 0.15, twist: 0.4, ahead: 1.45, elbow: 0.1, hand: -1.2, neck: -0.3, foot: 0, hip: 1.4, knee: 1.5, out: 0.2 },
+    bear = { arm: 0.2, twist: 0.4, ahead: 1.9, elbow: 0.3, hand: -0.9, neck: -0.2, foot: -0.4, hip: 1.9, knee: 1.5, out: 0.1 };
+  const heels = { arm: 0.3, twist: 0.3, ahead: 1.2, elbow: 0.3, hand: -0.6, neck: -0.2, foot: 0, hip: 1.6, knee: 2.3, out: 0.35 },
+    squat = { arm: 0.3, twist: 0.3, ahead: 1.3, elbow: 0.1, hand: -0.8, neck: -0.2, foot: -0.4, hip: 1.8, knee: 2.3, out: 0.4 };
   return [
-    { t: 0, like: lies, hips: [0, 0.115, 0, 5], turns: { hips: [1.5, 3], chest: [1.42, 3] }, ...palm('l'), ...palm('r'), ...kneel('l'), ...kneel('r'), ...toes('l'), ...toes('r') },
-    { t: 0.9, like: { ...fours, hip: 0, knee: 0.1 }, hips: [0, 0.13, -0.02, 5], turns: { hips: [1.3, 2], chest: [0.85, 3] } },
-    { t: 2.4, like: fours, hips: [0, 0.48, -0.35, 5], com: [0, null, -0.28, 5], turns: { hips: [1.35, 2], chest: [1.25, 2] } },
-    // one hand after the other comes back, nearer to the knees
-    { t: 2.6, com: [0.03, null, -0.32, 5], hips: [null, 0.48, null, 5] },
-    { t: 2.8, ...palm('r', -0.04, 0.05, 30) },
-    { t: 3, com: [0, null, -0.34, 5], ...palm('r', hand.back) },
-    { t: 3.15, com: [-0.03, null, -0.35, 5] },
-    { t: 3.35, ...palm('l', -0.04, 0.05, 30) },
-    { t: 3.55, com: [0, null, -0.4, 5], ...palm('l', hand.back) },
-    // back over the shins, off the hands, and upright on both knees. holds: how far into the way from the row before hands still press
-    { t: 3.95, hips: [null, 0.47, null, 5], com: [0, null, -0.52, 5], turns: { hips: [1.0, 1], chest: [1.15, 1] } },
-    { t: 4.2, holds: 0.7, like: upright, com: [0, null, -0.55, 5] },
-    { t: 4.6, hips: [null, 0.47, null, 5], com: [0, null, -0.57, 5], turns: { hips: [0.7, 1], chest: [0.9, 1] }, wrist_l: null, wrist_r: null, palm_l: null, palm_r: null },
-    { t: 5.3, like: upright, hips: [null, 0.5, null, 5], com: [0.02, null, -0.56, 5], turns: { hips: [0.1, 2], chest: [0.15, 2] } },
-    { t: 6.7, like: upright, com: [0.145, null, -0.6, 5], hips: [0.07, 0.5, null, 5], turns: { hips: [0.05, 2, 0.05], chest: [0.1, 2, 0.2] } },
+    // one knee after the other is drawn up along the floor, wide, while chest and forearms still lie. The left one is where it will kneel on later
+    { t: 0, like: lies, hips: [cx, 0.1, lie, 5], turns: { hips: [1.47, 3], chest: [1.05, 3] }, ...hands('l'), ...hands('r'), ...knees('l', 0.12, lie - 0.47), ...knees('r', 0.12, lie - 0.47) },
+    { t: 0.8, like: { ...lies, hip: [0, 1.0], knee: [0.1, 1.2], out: [0.05, 0.7] }, hips: [cx + 0.02, 0.12, lie, 5], turns: { hips: [1.5, 2], chest: [1.05, 3] }, ...knees('r', wide, knee.z), ...hands('l', on / 2, 0.03), ...hands('r', on / 2, 0.03) },
+    { t: 1.6, like: { ...lies, ahead: 1.2, elbow: 1.5, hip: 1.0, knee: 1.2, out: 0.7 }, hips: [cx, 0.2, lie - 0.03, 5], turns: { hips: [1.65, 2], chest: [1.45, 3] }, ...knees('l', wide, knee.z), ...hands('l', on), ...hands('r', on) },
+    // the hips go up and back until it nearly sits on its heels: then the arms, too weak to push the trunk up, have nothing left to carry
+    { t: 2.4, like: { ...fours, ahead: 1.8, elbow: 1.2, out: 0.5 }, hips: [cx, 0.33, lie - 0.22, 5], com: [cx, 0.22, null, 20], turns: { hips: [1.8, 2], chest: [1.9, 2] } },
+    { t: 4.0, hips: [cx, 0.32, lie - 0.46, 5], com: [cx, 0.24, -0.52, 5], turns: { hips: [1.6, 2], chest: [1.75, 2] } },
+    // with the weight back there the hands are free: one after the other is put where it shall lean, wherever it slipped to before
+    { t: 4.35, through: true, ...hands('r', on, 0.07) },
+    { t: 4.65, ...hands('r', on) },
+    { t: 5.0, through: true, ...hands('l', on, 0.07) },
+    { t: 5.3, ...hands('l', on) },
+    // up on hands and knees, with little weight on the hands, and one knee after the other comes in under it
+    { t: 6.2, like: { ...fours, ahead: 1.8, elbow: 0.4, out: 0.4 }, hips: [0.03, 0.44, null, 5], com: [0.06, null, -0.42, 5], turns: { hips: [1.4, 1], chest: [1.6, 1] } },
+    // still on both knees, the hands walk back until they stand under the shoulders: a straight arm carries without muscle
+    { t: 6.55, through: true, ...hands('r', (on + walk.z) / 2, 0.05, walk.x) },
+    { t: 6.85, ...hands('r', walk.z, 0, walk.x) },
+    { t: 7.2, like: table, hips: [0.02, 0.47, null, 5], com: [-0.05, null, -0.44, 5], turns: { hips: [1.35, 1], chest: [1.5, 1] } },
+    { t: 7.55, through: true, ...hands('l', (on + walk.z) / 2, 0.05, walk.x) },
+    { t: 7.85, ...hands('l', walk.z, 0, walk.x) },
+    { t: 8.4, solid: true, hips: [0, 0.48, null, 5], com: [0, null, -0.44, 5], turns: { hips: [1.3, 1], chest: [1.4, 1] } },
+    // with both knees and both hands on the floor the toes are tucked under
+    { t: 8.8, through: true, like: { ...table, foot: 0 }, ...toes(feet.z - 0.04, 0.07) },
+    { t: 9.3, ...toes(feet.z) },
+    // it sits back on its heels, and the hands, free now, come to just before the knees
+    { t: 10.3, like: heels, com: [0, null, -0.68, 30], hips: [null, 0.33, null, 5], turns: { hips: [0.8, 1], chest: [0.95, 1] }, ...reach(0.18, 0.28, -0.2) },
+    // up onto both knees, with the toes still tucked under: that is a wide base
+    { t: 11.4, holds: 0.05, like: upright, com: [0, null, -0.62, 20], hips: [null, 0.5, null, 5], turns: { hips: [0.15, 2], chest: [0.2, 2] }, wrist_l: null, wrist_r: null },
+    // the weight goes over the left knee
+    { t: 12.3, like: upright, com: [0.25, null, -0.64, 60], hips: [0.18, null, null, 5], turns: { hips: [0.05, 2, 0.05], chest: [0.1, 2, 0.2] } },
     // the right foot comes forward
-    { t: 7.05, through: true, like: { ...kneels, arm: [0.9, 0.25], foot: [-0.5, 0], hip: [0, 0.8], knee: [1.5, 1.8] }, com: [0.136, null, -0.6, 5], turns: { hips: [-0.05, 2, 0.1], chest: [0, 2, 0.25] }, knee_r: [-0.13, 0.26, -0.26, 30], toe_r: [-0.13, 0.09, -0.8, 10] },
-    { t: 7.45, through: true, like: { ...kneels, arm: [0.9, 0.25], foot: [-0.5, -0.1], hip: [0, 1.5], knee: [1.5, 1.8] }, com: [0.144, null, -0.59, 5], turns: { hips: [-0.1, 2, 0.1], chest: [0, 2, 0.25] }, knee_r: [-0.15, 0.56, -0.24, 30], toe_r: [-0.17, 0.14, -0.43, 10] },
-    { t: 7.85, through: true, like: { ...kneels, arm: [0.7, 0.25] }, com: [0.139, null, -0.58, 5], knee_r: [-0.12, 0.57, -0.2, 20], toe_r: [-foot.x, 0.08, foot.z - 0.03, 20], heel_r: [-foot.x, 0.06, foot.z - 0.2, 20] },
-    { t: 8.25, like: kneels, com: [0.03, null, -0.55, 5], hips: [null, 0.5, null, 5], turns: { hips: [-0.05, 2, 0], chest: [0.05, 2, 0.12] }, knee_r: null, ...flat() },
-    { t: 9.65, like: kneels, com: [-0.08, null, -0.4, 5], turns: { hips: [0.2, 2], chest: [0.4, 2] } },
+    { t: 12.65, through: true, like: { ...kneels, arm: [0.9, 0.25], hip: [0, 0.8], knee: [1.5, 1.8] }, com: [0.26, null, -0.62, 60], turns: { hips: [-0.05, 2, 0.1], chest: [0, 2, 0.3] }, knee_r: [-0.2, 0.26, -0.26, 30], toe_r: [-0.17, 0.09, -0.8, 10], rim_r: null },
+    { t: 13.05, through: true, like: { ...kneels, arm: [0.9, 0.25], hip: [0, 1.5], knee: [1.5, 1.8] }, com: [0.255, null, -0.61, 60], turns: { hips: [-0.1, 2, 0.1], chest: [0, 2, 0.25] }, knee_r: [-0.17, 0.56, -0.24, 30], toe_r: [-0.2, 0.14, -0.41, 10] },
+    { t: 13.45, through: true, like: { ...kneels, arm: [0.7, 0.25] }, com: [0.24, null, -0.6, 60], knee_r: [-0.14, 0.57, -0.2, 20], toe_r: [-foot.x, 0.08, foot.z - 0.03, 20], heel_r: [-foot.x, 0.06, foot.z - 0.2, 20] },
+    { t: 13.8, like: kneels, com: [0.06, null, -0.55, 20], hips: [null, 0.5, null, 5], turns: { hips: [-0.05, 2, 0], chest: [0.05, 2, 0.12] }, knee_r: null, toe_r: [-foot.x, 0, foot.z, 60], heel_r: [-foot.x, 0, foot.z - 0.171, 60] },
     // forward over the foot, and the left knee leaves
-    { t: 9.95, like: kneels, hips: [null, 0.56, null, 5], com: [-0.11, null, -0.35, 5], turns: { hips: [0.6, 2], chest: [0.85, 2] }, ...kneel('l') },
-    { t: 10.2 },
-    { t: 10.7, like: { ...kneels, hip: [0.1, 0.8], knee: [0.6, 0.8], ahead: 0.3 }, hips: [null, 0.78, null, 5], com: [-0.13, null, -0.315, 5], turns: { hips: [0.35, 2], chest: [0.5, 2] }, knee_l: null },
-    { t: 11.2, like: { ...kneels, foot: 0, hip: [0.3, 0.3], knee: [0.6, 0.3], ahead: 0.1 }, hips: [null, 0.94, null, 5], com: [-0.14, null, -0.305, 5], turns: { hips: [0.1, 2], chest: [0.12, 2] }, toe_l: [0.09, 0.06, foot.z - 0.2, 4] },
-    { t: 11.8, like: {}, hips: [null, 1.01, null, 5], com: [-0.09, null, -0.305, 5], turns: { hips: [0, 2], chest: [0.03, 2] }, toe_l: [0.09, 0, foot.z, 40], heel_l: [0.09, 0, foot.z - 0.171, 40] },
-    { t: 12.2, com: [-0.05, null, -0.305, 5] },
+    { t: 14.8, like: kneels, com: [-0.03, null, -0.42, 20], turns: { hips: [0.2, 2], chest: [0.4, 2] } },
+    { t: 15.3, like: kneels, hips: [null, 0.5, null, 5], com: [-.12, null, -.35, 40], turns: { hips: [0.4, 2], chest: [0.65, 2] } },
+    { t: 16.1, like: { ...kneels, foot: [-0.5, 0], hip: [0, 1.3], knee: [1.3, 1.3], ahead: 0.5 }, hips: [null, 0.56, null, 5], com: [-.18, null, -.32, 40], turns: { hips: [0.45, 2], chest: [0.65, 2] }, knee_l: [0.22, 0.12, -0.5, 30] },
+    { t: 16.9, like: { ...kneels, foot: [-0.3, 0], hip: [0, 0.8], knee: [0.8, 0.9], ahead: 0.3 }, hips: [null, 0.67, null, 5], com: [-.18, null, -.32, 40], turns: { hips: [0.4, 2], chest: [0.55, 2] }, knee_l: [0.17, 0.26, -0.5, 20] },
+    { t: 17.6, like: { ...kneels, foot: [-0.1, 0], hip: [0, 0.4], knee: [0.5, 0.5], ahead: 0.2 }, hips: [null, 0.77, null, 5], com: [-0.2, null, -.32, 30], turns: { hips: [0.35, 2], chest: [0.45, 2] }, knee_l: null },
+    // both feet stay until the weight is over the one in front
+    { t: 18.4, like: { ...kneels, foot: [0.2, 0], hip: [0, 0.3], knee: [0.4, 0.4], ahead: 0.2 }, hips: [null, 0.84, null, 5], com: [-0.215, null, -0.29, 20], turns: { hips: [0.15, 2], chest: [0.15, 2] } },
+    { t: 18.75, through: true, like: { ...kneels, foot: 0, hip: [0.4, 0.2], knee: [0.9, 0.3], ahead: 0.1 }, hips: [null, 0.95, null, 5], com: [-0.18, null, -0.24, 5], turns: { hips: [0.1, 2], chest: [0.12, 2] }, toe_l: [0.08, 0.08, foot.z - 0.35, 20], rim_l: null },
+    { t: 19.1, like: {}, hips: [null, 1.01, null, 5], com: [-0.15, null, -0.25, 5], turns: { hips: [0, 2], chest: [0.03, 2] }, toe_l: [0.05, 0, foot.z, 40], heel_l: [0.05, 0, foot.z - 0.171, 40] },
+    { t: 19.6, com: [-0.09, null, -0.26, 5] },
   ];
 }
 
@@ -203,7 +303,7 @@ export function tweaked(keys, x) {
 // from 0 to 1; it begins and ends at rest (0) or goes through (1)
 const smooth = (s, from = 0, to = 0) => s * s * (3 - 2 * s) + from * s * (1 - s) ** 2 - to * s * s * (1 - s);
 /** all moments of a plan -> [q] */
-export function draw(world, keys, tell = null) {
+export function draw(world, keys, tell = null, begin = null, by = 1) {
   const { brain } = world,
     all = places(brain),
     me = brain.ref,
@@ -216,18 +316,19 @@ export function draw(world, keys, tell = null) {
     const R = new Float64Array(9);
     about(X, 1.5, R);
     q.set(quatOf(R), 3);
-    ((q[0] = 0), (q[1] = 0.12), (q[2] = 0));
+    q.set(keys[0].hips.slice(0, 3), 0);
   }
   const list = [];
   let spot = {};
-  for (let n = 0; n <= Math.round(keys.at(-1).t * FPS); n++) {
+  if (begin) ({ q, spot } = structuredClone(begin));
+  for (let n = begin?.n ?? 0; n <= Math.round(keys.at(-1).t * FPS); n += by) {
     const t = n / FPS,
       next = keys.findIndex((k) => t < k.t - 1e-9),
       at = next < 0 ? keys.length - 2 : next - 1,
       [a, b] = [full[at], full[at + 1]],
       s = smooth(Math.min(1, (t - a.t) / (b.t - a.t)), +!!keys[at].through, +!!keys[at + 1].through),
       mix = (x, y) => (x === null || y === null ? null : x + s * (y - x)),
-      goals = { turns: {} };
+      goals = { turns: {}, solid: b.solid, snug: b.snug };
     for (const k of names) {
       const [x, y] = [a[k], b[k]];
       if (x && y) goals[k] = x.map((v, j) => mix(v === null && j === 2 && y[j] !== null ? (spot[k] ?? null) : v, y[j]));
@@ -242,13 +343,13 @@ export function draw(world, keys, tell = null) {
     q = found.q;
     if (!n) for (const k of ['toe_l', 'toe_r']) spot[k] = me.point(all[k].part, all[k].at)[2];
     list.push(q);
-    tell?.({ t, q, far: found.far });
+    tell?.({ n, t, q, far: found.far, spot });
   }
   return list;
 }
 
 // how hard it is to be like this: which muscles are asked for most of what they have
-const strain = (world) => {
+export const strain = (world) => {
   const { brain } = world,
     me = brain.ref,
     wishes = new Wishes(me.nv),

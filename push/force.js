@@ -33,6 +33,8 @@ export class Force extends Muscles {
     this.full = Float64Array.from(d.strong);
     this.excited = new Float64Array(this.n).fill(LEAST);
     this.soon = SOON;
+    this.loose = 2e-3; // more can be asked than there is: then the search has to end somewhere near, too
+    this.rounds = 40;
     this.other = new Float64Array(this.guess.length);
     [this.from_, this.to_, this.strength] = [1, 1, 1].map(() => new Float64Array(this.n));
     this.was = null;

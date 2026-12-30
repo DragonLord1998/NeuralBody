@@ -55,6 +55,7 @@ export class Model {
   set(q, v) {
     const { R, at, c, w, v: vc, vj, aw, aj, ac, axis, off, order, body } = this,
       { parts } = body;
+    this.q = Float64Array.from(q);
     quat(q, 3, R, 0);
     for (let i = 0; i < 3; i++) {
       at[i] = q[i];
@@ -218,6 +219,15 @@ export class Model {
           M[nv * j + l] += mass * (a * J[l] + b * J[nv + l] + e * J[2 * nv + l]) + p * T[l] + q * T[nv + l] + s * T[2 * nv + l];
         }
       }
+    }
+    // what a joint holds by itself (`holds` in body.js), as MuJoCo has it
+    for (const r of this.order) {
+      const { holds } = body.parts[r.part];
+      if (!holds || !r.ball) continue;
+      const [w, x, y, z] = this.q.subarray(r.q, r.q + 4),
+        s = Math.hypot(x, y, z),
+        a = s < 1e-9 ? 2 : (2 * Math.atan2(s * Math.sign(w || 1), Math.abs(w))) / s;
+      [x, y, z].forEach((v, i) => (h[r.v + i] += holds * a * v));
     }
     for (let j = 0; j < nv; j++) for (let l = 0; l < j; l++) M[nv * l + j] = M[nv * j + l];
   }
