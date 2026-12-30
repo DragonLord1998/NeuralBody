@@ -6,7 +6,7 @@ What lies under the skin: soft tissue, muscles that bulge, ribs and lungs that b
 
 [![Alex walks and then does squats; beside it the heart beats faster and the breaths become deeper](docs/demo.gif)](https://dragonlord1998.github.io/NeuralBody/)
 
-**[Push Alex with a cube](https://dragonlord1998.github.io/NeuralBody/push/)**: fly a cube into Alex, by finger or mouse. The flesh gives way, and 132 muscles bring Alex back to standing, with steps where they are needed: see [below](#pushed-by-a-cube).
+**[Push Alex with a cube](https://dragonlord1998.github.io/NeuralBody/push/)**: fly a cube into Alex, by finger or mouse. The flesh gives way, and 132 muscles bring Alex back to standing, with steps where they are needed: see [below](#pushed-by-a-cube). **Blocks** shows what Alex is made of inside, cut open wherever you like: see [below](#solid-blocks).
 
 Give it a rigged character and how it moves. It works out how hard every joint has to turn, which muscles do that, how the skin rises above them, how the soft parts swing, how the body breathes, and where the skin flushes and sweats. Everything comes from formulas and published measurements. It needs no scan and no anatomy model.
 
@@ -29,7 +29,7 @@ body.press(points, 20)                   # something presses with 20 kPa: the sk
 body.room["air"] = 8                     # degrees C
 ```
 
-**Where it stands (29 December 2026):** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page. Being prepared: a small network for flesh that tight clothes press. What is done, in progress and next: [Roadmap.md](Roadmap.md).
+**Where it stands (30 December 2026):** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page. Being prepared: a small network for flesh that tight clothes press. What is done, in progress and next: [Roadmap.md](Roadmap.md).
 
 ## Completed
 
@@ -41,6 +41,7 @@ body.room["air"] = 8                     # degrees C
 - [x] **Soft tissue, muscles, breath and water on a web page**, in a worker, for any page that draws a character: see [below](#on-a-web-page).
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
 - [x] Arms keep clear of the side of the chest while Alex walks and in the movements made for them (NeuralCharacterEngine, NeuralMotion)
+- [x] **A body in solid blocks**, bone, muscle, fat, gland and ligaments, for a slow and exact simulation: see [below](#solid-blocks). The simulation itself is the next step.
 - [x] **A body that stands by its muscles**, on a [page of its own](https://dragonlord1998.github.io/NeuralBody/push/): a cube pushes it, it sways, steps or falls: see [below](#pushed-by-a-cube).
 
 Each part works alone:
@@ -62,6 +63,8 @@ In progress:
 
 - [ ] Push Alex: get up from the floor by muscles alone nearly every time (now 5 of 48 falls within 90 seconds), and stay up under harder shoves
 - [ ] A small network for flesh that is pressed by the own arms, by things and by tight clothes. An exact simulation as its teacher works for one standing body; no training has begun
+
+- [ ] Flesh that behaves as in a slow, exact simulation. The [blocks](#solid-blocks) for it are there; next is a short simulation of the chest (walking, leaning, pressed against glass) to compare with real footage, and only if that looks right a small network that learns it for the page
 
 Next:
 
@@ -182,7 +185,7 @@ Everything here is also at `https://dragonlord1998.github.io/NeuralBody/`, as it
 - **The brain** ([push/brain.js](push/brain.js)) feels the body 0.09 s late, as nerves are. 125 times a second it asks for the torques that keep the weight above the feet, within what the muscles have and the floor can carry. Where that is not enough, a foot goes to the place where the fall ends. Shoved over the foot that carries, the other leg crosses, round it and not through it. The plan knows that the gluteus medius that holds the pelvis on one leg turns the thigh as well, that a straight knee goes no further, and that muscles sometimes give less than was asked; what is missing for a while is asked for on top.
 - **The flesh** under the cube gives way and pushes back as a spring of the depth and firmness there; the skin is dented by `js/contact.js` as everywhere else.
 
-Sliders: 20 to 600 N, 8 to 40 cm, 1 to 40 kg. **Throw it** sends the cube off with the chosen force. **Muscles at work** shows every muscle, brighter the harder it pulls. On a phone the sliders fold away, so that the picture has most of the screen.
+Sliders: 20 to 600 N, 8 to 40 cm, 1 to 40 kg. **Throw it** sends the cube off with the chosen force. **Muscles at work** shows every muscle, brighter the harder it pulls. **Blocks** shows the [solid blocks](#solid-blocks) instead of the skin. On a phone the sliders fold away, so that the picture has most of the screen.
 
 Whoever is pushed too hard falls and stays down until **Start again**. With **Tries to get up** Alex rolls over, comes onto hands and knees, tucks the toes under, comes up onto both knees, puts one foot forward and stands up over it, all by the same muscles. After a failed try Alex lies still for a moment and tries again. **Most tries still fail**: of 48 real falls, 5 end in standing (for ten seconds at least) within 90 seconds. The weak spot is the last rise, over one foot that often lands on its toes and not flat. That is why it is off at first. The way up is drawn by `push/tools/way.mjs` and practised in parts with `push/tools/learn_up.mjs`; `push/tools/chain.mjs` counts who gets up.
 
@@ -198,6 +201,36 @@ Whoever is pushed too hard falls and stays down until **Start again**. With **Tr
 | Getting up after a fall, 48 falls, 90 s each | 5 stand for at least 10 s |
 | A cube of 5 kg held against the chest with 40 N | the first touch reaches 127 N and goes 37 mm deep |
 | Two seconds of that world on one core of a cloud computer | 0.40 s in the test, right after its start |
+
+### Solid blocks
+
+[![Alex in solid blocks, cut open through the left breast: a layer of fat, the gland, chest muscle, ribs, lungs, belly and thigh](docs/blocks.webp)](https://dragonlord1998.github.io/NeuralBody/push/)
+
+A muscle as a line with a thickness can pull, and a number can say how deep the bone lies, but neither can be squashed against glass and bulge sideways. So [neuralbody/solid.py](neuralbody/solid.py) fills a character with some 250,000 tetrahedra without a gap: 7 mm long in the breasts, up to 26 mm elsewhere.
+
+```sh
+pip install "neuralbody[solid] @ git+https://github.com/DragonLord1998/NeuralBody"
+python -m neuralbody solid alex.glb --out alex.blocks --mesh alex.npz     # about a minute. .npz: everything for a simulation; .msh: the same blocks for Gmsh and others
+```
+
+- **What each block is** comes from what this repo knows already: the bones and the rib cage of `shape.py` and `breathing.py`, the fat, and the 132 muscles, each with about the volume it has in the table and with the way its fibres run. Left to themselves muscles would fill all the room between fat and bone, much more than they measure; the room that is over is fat, near the skin first.
+- **New is what a breast has of its own**: the gland, a quarter of it (measured on 80 women: 1 to 76 %, [21 % on average](https://pmc.ncbi.nlm.nih.gov/articles/PMC5052327)), and ligaments: strands from the chest muscle to the skin, and a ring round the foot that holds on to ribs, breastbone and collar bone. Ligaments are far thinner than a block, so they are cables that only pull, as in the model of [Mira et al. 2018](https://arxiv.org/abs/1811.10221). The skin is the outside of the blocks, a shell for a simulation.
+- **How firm** each stuff is stands in `STUFF`, with its sources. For breasts published values lie [a hundredfold apart](https://pmc.ncbi.nlm.nih.gov/articles/PMC10106631/table/T1), so those are a start to be tuned by eye. A calf muscle gets [some 14 times firmer](https://pmc.ncbi.nlm.nih.gov/articles/PMC5769952) when it pulls; the blocks say which muscle they belong to, so that a simulation can do that.
+- **On the page** the blocks are only looked at: they go with the bones and with the skin above them, and muscles light up as they pull. **Cut open** takes away all that lies to the left of the cut, and each stuff has a button of its own. The file (2 MB) is loaded when somebody asks for it.
+
+What is simple about them: shoulder blades are missing, face, hands and feet are rough, organs are one stuff, and the shape is the one Alex has while gravity pulls. A simulation first has to find out how the flesh would lie without it.
+
+| Solid blocks of Alex | Result |
+| --- | --- |
+| Blocks, corners, ligament pieces | 250,285, 50,355, 748 |
+| Gaps, blocks turned over | none, none |
+| Skin of the blocks against the skin of Alex | half within 0.2 mm, 95 % within 0.8 mm, 5.5 mm at worst |
+| Weight of all blocks, from what they are made of | 44.0 kg; Alex weighs 44.6 |
+| Bone and ribs, muscle, fat, gland, organs | 7.8, 17.0, 13.2, 1.0, 5.0 kg |
+| Share of each of the 132 muscles, against the table | half of them within 2 % |
+| A tenth of its own weight sideways on the breast (small movements only) | solved in seconds; it moves by 3.2 mm, its volume by 0.01 %, no block turns over |
+
+`python tests/test_solid.py` prints these.
 
 ## Measured
 

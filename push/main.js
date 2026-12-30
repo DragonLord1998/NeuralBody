@@ -5,6 +5,7 @@ import { Moments } from '../../NeuralCharacterEngine/js/bones.js';
 import { createFlesh } from '../js/flesh.js';
 import { skinOf } from '../js/skin.js';
 import { Life } from '../demo/life.js';
+import { createBlocks, LOOKS } from './blocks.js';
 import { bodyOf } from './body.js';
 import { createCube, createMuscles } from './draw.js';
 import { orderOf } from './model.js';
@@ -43,7 +44,7 @@ async function start() {
 
   const life = new Life({ quick: 3 }),
     moments = new Moments(),
-    set = { force: 150, size: 0.2, mass: 5, muscles: false, tries: false },
+    set = { force: 150, size: 0.2, mass: 5, muscles: false, tries: false, solid: false, without: new Set(), cut: 0.25 },
     keys = new Set(),
     hand = { at: [0.62, 1.2, 0.5], force: set.force },
     dragging = new Map();
@@ -53,7 +54,9 @@ async function start() {
     since = 0,
     work = 0,
     told = 0,
-    most = 0;
+    most = 0,
+    blocks = null, // Alex in solid blocks, from the first time somebody wants to see them
+    turnTo = null; // the eye goes there by itself, once, to look into the cut
 
   sim.onmessage = ({ data: m }) => {
     if (m.t === 'idle') return void (waits = false);
@@ -99,6 +102,58 @@ async function start() {
     strong = (u) => 20 * 30 ** u, // 20 to 600 N
     round = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v / 5) * 5)),
     tell = () => sim.postMessage({ t: 'cube', size: set.size, mass: set.mass });
+  // what shows: the skin, the muscles through it, or the solid blocks, which can be cut open and taken away one stuff after the other
+  const edge = (u) => (u ? 0.17 - 0.34 * u : 9), // metres to the left of the middle of the body
+    tellBlocks = () => blocks?.show({ kinds: Object.fromEntries([...set.without].map((k) => [k, false])), cut: edge(set.cut) }),
+    looks = segment([['skin', 'Skin'], ['muscles', 'Muscles at work'], ['solid', 'Blocks']], 'skin', look, 'What shows'),
+    stuffs = el(
+      'div',
+      { className: 'rail stuffs', role: 'group', ariaLabel: 'What the blocks are made of' },
+      ...Object.entries(LOOKS).map(([k, [name, colour]]) => {
+        const b = el('button', { onclick: () => (set.without.delete(k) || set.without.add(k), (b.ariaPressed = String(!set.without.has(k))), tellBlocks()) }, el('i'), name);
+        b.firstChild.style.background = `rgb(${colour.map((v) => Math.round(255 * Math.min(1, v) ** (1 / 2.2)))})`;
+        b.ariaPressed = 'true';
+        return b;
+      }),
+    ),
+    inside = el(
+      'div',
+      { className: 'inside', hidden: true },
+      stuffs,
+      slider({
+        label: 'Cut open',
+        value: set.cut,
+        text: (u) => {
+          const cm = Math.round(100 * edge(u));
+          return !u ? 'Whole' : cm ? `${Math.abs(cm)} cm ${cm > 0 ? 'left' : 'right'} of the middle` : 'Down the middle';
+        },
+        on: (u) => ((set.cut = u), tellBlocks()),
+      }),
+      el('p', { className: 'small', textContent: 'Solid blocks for the slow simulation. Here they only follow the skin and the bones.' }),
+    );
+  let coming = null;
+  async function look(v) {
+    set.muscles = v === 'muscles';
+    set.solid = v === 'solid';
+    inside.hidden = !set.solid;
+    if (!set.solid || blocks) return;
+    coming ??= createBlocks(device, options, { file: new URL('../flesh/alex.blocks', import.meta.url).href, joints, points: points.length / 3 });
+    try {
+      const made = await coming;
+      if (blocks) return;
+      blocks = made;
+      await tellBlocks();
+      turnTo = 1.4;
+    } catch (e) {
+      console.error(e);
+      coming = null;
+      looks.set('skin');
+      look('skin');
+      hint.textContent = `The blocks could not be loaded. ${e.message}`;
+      hint.className = '';
+      hint.hidden = false;
+    }
+  }
   show.panel(
     el('dl', { className: 'signs' }, pushes, dents, doing),
     el(
@@ -115,7 +170,8 @@ async function start() {
       slider({ label: 'Size', min: 0.08, max: 0.4, step: 0.01, value: set.size, text: (v) => `${Math.round(v * 100)} cm`, on: (v) => ((set.size = v), tell()) }),
       slider({ label: 'Weight', value: Math.log(set.mass) / Math.log(40), text: (u) => `${round(mass(u))} kg`, on: (u) => ((set.mass = mass(u)), tell()) }),
     ),
-    segment([['off', 'Skin'], ['on', 'Muscles at work']], 'off', (v) => (set.muscles = v === 'on'), 'What shows'),
+    looks,
+    inside,
     segment([['off', 'Stays down'], ['on', 'Tries to get up']], 'off', (v) => sim.postMessage({ t: 'up', tries: (set.tries = v === 'on') }), 'After a fall'),
     el('p', { className: 'keys', textContent: 'Drag the cube, and scroll while you hold it to move it nearer or farther. Or fly it: W A S D, Q down, E up.' }),
     el('a', { className: 'more', href: '../', textContent: 'Soft tissue, breath and sweat' }),
@@ -245,7 +301,18 @@ async function start() {
     }
     const tall = rig.height,
       hips = rig.where('hips');
-    return { things: [drawing, cube, muscles], tall, middle: [hips[0], hips[2]], wide: 0.95, places: ['head', 'hand_l', 'hand_r', 'foot_l', 'foot_r'].map((r) => rig.where(r)) };
+    const solid = set.solid && blocks?.faces > 0;
+    if (solid) {
+      blocks.pose(at.bones, skin?.offset, m.active);
+      const { eye } = stage;
+      if (dragging.size || eye.yaw !== (turnTo?.last ?? eye.yaw)) turnTo = null; // whoever turns it themselves is right
+      if (turnTo !== null) {
+        const to = turnTo.to ?? turnTo;
+        eye.yaw += (to - eye.yaw) * Math.min(1, dt * 4);
+        turnTo = Math.abs(to - eye.yaw) < 0.01 ? null : { to, last: eye.yaw };
+      }
+    }
+    return { things: [solid ? blocks : drawing, cube, muscles], tall, middle: [hips[0], hips[2]], wide: 0.95, places: ['head', 'hand_l', 'hand_r', 'foot_l', 'foot_r'].map((r) => rig.where(r)) };
   });
 
   // the cube between two moments
@@ -253,7 +320,7 @@ async function start() {
     const u = to.time > from.time ? clamp((time - from.time) / (to.time - from.time), 0, 1) : 1;
     return to.m.q.map((v, i) => from.m.q[i] + (v - from.m.q[i]) * u);
   }
-  globalThis.demo = { show, set, hand, life, flesh, rig, body, again, sim, where: () => { const s = seen(cubeAt()), b = box(); return [s.x + b.left, s.y + b.top]; }, get now() { return now; } }; // for tests
+  globalThis.demo = { show, set, hand, life, flesh, rig, body, again, sim, get blocks() { return blocks; }, where: () => { const s = seen(cubeAt()), b = box(); return [s.x + b.left, s.y + b.top]; }, get now() { return now; } }; // for tests
 }
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

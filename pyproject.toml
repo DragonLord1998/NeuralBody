@@ -18,6 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 train = ["torch"]
 test = ["pytest"]
+solid = ["libigl", "mmgpy", "pyvista", "scikit-image", "tetgen", "trimesh", "embreex"]
 
 [tool.setuptools]
 packages = ["neuralbody"]
