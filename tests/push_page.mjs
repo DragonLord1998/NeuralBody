@@ -43,7 +43,31 @@ await visit('NeuralBody/push', (process.argv[2] || 'phone,desk').split(','), asy
   await press('Muscles at work');
   await page.waitForFunction(() => demo.now.ways, null, { timeout: 8000 }).catch(() => {});
   check('the muscles show', await page.evaluate(() => demo.set.muscles && demo.now.ways?.length > 300 && Math.max(...demo.now.active) > 0.02));
+  // Alex in solid blocks. A browser without a graphics card never gets round to preparing them while it draws, so it draws nothing meanwhile
+  await page.evaluate(() => {
+    const [own, held] = [requestAnimationFrame, []];
+    globalThis.requestAnimationFrame = (f) => held.push(f);
+    globalThis.goOn = () => ((globalThis.requestAnimationFrame = own), held.forEach((f) => own(f)));
+  });
+  await page.evaluate(() => demo.show.stage.device.queue.onSubmittedWorkDone()); // what it still has to draw can take half a minute
+  await press('Blocks');
+  await page.waitForFunction(() => demo.blocks?.faces > 0, null, { timeout: 60000, polling: 200 }).catch(() => {});
+  await page.evaluate(() => goOn());
+  const seen = () => page.evaluate(() => ({ faces: demo.blocks?.faces, ropes: demo.blocks?.ropes, many: demo.blocks?.many })),
+    after = async (what) => {
+      const was = JSON.stringify(await seen());
+      await what();
+      await page.waitForFunction((w) => JSON.stringify({ faces: demo.blocks?.faces, ropes: demo.blocks?.ropes, many: demo.blocks?.many }) !== w, was, { timeout: 15000, polling: 100 }).catch(() => {});
+      return seen();
+    },
+    cut = await seen();
+  check('the blocks show, cut open', cut.many > 1e5 && cut.faces > 1e4 && cut.ropes > 100, JSON.stringify(cut));
+  const whole = await after(() => slide('Cut open', 0)),
+    lean = await after(() => page.locator('.stuffs button', { hasText: 'Fat' }).click());
+  check('whole they show the skin only, and without fat what lies below it', whole.faces > cut.faces && lean.faces !== whole.faces, `${whole.faces}, ${lean.faces} faces`);
+  await page.locator('.stuffs button', { hasText: 'Fat' }).click();
   await press('Skin');
+  check('and they go again', await page.evaluate(() => !demo.set.solid && document.querySelector('.inside').hidden));
   if (size === 'desk') {
     // down, and up again if that is wanted. Whether Alex gets there is for tools/chain.mjs to count
     // a browser without a graphics card draws a few pictures a second, and the world waits for them: so it is told to go on, 0.05 s each time

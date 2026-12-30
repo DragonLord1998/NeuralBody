@@ -1,6 +1,6 @@
 # Roadmap of NeuralBody
 
-**Status on 29 December 2026:** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page.
+**Status on 30 December 2026:** works, online: soft tissue that gives way to arms, furniture and carried things, muscles, breath, heartbeat, blushing and sweat on a web page.
 
 This list is brought up to date whenever something of it goes online. "Done" means: tested and online.
 
@@ -20,11 +20,13 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] What somebody wears carries the flesh: in a jog the chest swings half as far as before and keeps its shape
 - [x] Arms keep clear of the side of the chest while Alex walks and in the movements made for them: the movement changed, not the flesh (NeuralCharacterEngine, NeuralMotion)
 - [x] A page where a cube pushes Alex: physics, 132 muscles that keep the balance, steps, falls, a switch that shows the muscles ([page](https://dragonlord1998.github.io/NeuralBody/push/))
+- [x] Alex in 250,000 solid blocks of bone, muscle, fat, gland and organs, with the ligaments of the breasts, ready for a slow simulation; a switch on the page with the cube shows them, cut open
 
 ## In progress
 
 - [ ] Push Alex: stay up under harder shoves (at present 25 of 32 at 90 N for 0.2 s, 12 of 32 at 120 N). At 90 N the falls that are left come from the steps after the first one
 - [ ] Push Alex: get up from the floor by muscles alone. From kneeling it works in most tries, from a real fall not yet
+- [ ] A short, slow simulation of the chest on the solid blocks, to compare with real footage before anything is learned from it
 - [ ] A small network for soft tissue that is pressed, by the own arms, by things and by tight clothes. Its teacher, an exact simulation that is compared with pictures of how flesh hangs, how a tight dress presses it and how it swings after a hop, works for one standing body. Next come the examples to learn from; no training has begun
 
 ## Next

@@ -15,3 +15,10 @@
 #hint { position: fixed; z-index: 1; top: calc(var(--top) + 60px); left: calc((100% - var(--beside)) / 2); transform: translateX(-50%); width: min(340px, calc(100% - var(--beside) - 40px)); margin: 0;
   padding: 9px 14px; border-radius: 14px; background: var(--sheet); font-size: 14px; line-height: 1.35; text-align: center; pointer-events: none; }
 #hint.first:where([data-touch=false] *), [data-side=bottom] #deck:not(.small) ~ #hint { display: none; }
+.inside { display: grid; gap: 12px; }
+.inside[hidden] { display: none; }
+#page .stuffs { flex-wrap: wrap; gap: 8px; overflow: visible; padding: 0; }
+.stuffs button { display: flex; align-items: center; gap: 8px; }
+.stuffs i { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgb(255 255 255 / .7); }
+.stuffs button[aria-pressed=false] { opacity: .55; text-decoration: line-through; }
+#page p.small { font-size: 14px; line-height: 1.35; margin: 0; }
