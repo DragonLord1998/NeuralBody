@@ -129,7 +129,7 @@ async function start() {
         },
         on: (u) => ((set.cut = u), tellBlocks()),
       }),
-      el('p', { className: 'small', textContent: 'Solid blocks for the slow simulation. Here they only follow the skin and the bones.' }),
+      el('p', { className: 'small', textContent: 'Solid blocks. Here they only follow the skin and the bones; the slow simulation has a page of its own, linked below.' }),
     );
   let coming = null;
   async function look(v) {
@@ -174,6 +174,7 @@ async function start() {
     inside,
     segment([['off', 'Stays down'], ['on', 'Tries to get up']], 'off', (v) => sim.postMessage({ t: 'up', tries: (set.tries = v === 'on') }), 'After a fall'),
     el('p', { className: 'keys', textContent: 'Drag the cube, and scroll while you hold it to move it nearer or farther. Or fly it: W A S D, Q down, E up.' }),
+    el('a', { className: 'more', href: '../chest/', textContent: 'The slow simulation of the chest' }),
     el('a', { className: 'more', href: '../', textContent: 'Soft tissue, breath and sweat' }),
   );
   const hint = el('p', { id: 'hint', textContent: 'Drag the cube into Alex. A second finger moves it nearer or farther. Drag beside it to turn.' });
