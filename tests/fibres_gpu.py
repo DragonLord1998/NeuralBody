@@ -2,7 +2,7 @@
 
     python tests/fibres_gpu.py
 
-Nothing holds the bar, so its own firmness stands against the pull: for flesh that keeps its volume mu (1/l^2 - l) = pull, l: how long it is against rest."""
+Nothing holds the bar, so its own firmness stands against the pull: for flesh that keeps its volume mu (1/l^2 - l) = k (l - s0), l: how long it is against rest."""
 
 import ctypes
 from pathlib import Path
@@ -12,7 +12,7 @@ from uipc import Engine, Logger, Scene, World, view
 from uipc import constitution as law
 from uipc import geometry as geo
 
-MU, PULL = 50e3, 20e3
+MU, K, SLACK = 50e3, 100e3, 0.75
 Logger.set_level(Logger.Level.Error)
 engine = Engine("cuda", "/tmp/fibres")
 world, c = World(engine), Scene.default_config()
@@ -40,15 +40,15 @@ law.StableNeoHookean().apply_to(m, law.ElasticModuli.lame(100 * MU, MU), 1000.0)
 slot = scene.objects().create("bar").geometries().create(m)[0]
 world.init(scene)
 lib = ctypes.CDLL(str(Path(uipc.__file__).parent / "_native/libuipc_backend_cuda.so"))
-rows = np.tile([0, 1.0, 0, 0], (len(T), 1))
+rows = np.tile([0, 1.0, 0, 0, SLACK], (len(T), 1))
 where = lambda: np.array(view(slot.geometry().positions())).reshape(-1, 3)
 for i in range(300):
-    rows[:, 3] = PULL * min(i / 60, 1)
+    rows[:, 3] = K * min(i / 60, 1)
     lib.uipc_set_fibres(rows.ctypes.data_as(ctypes.c_void_p), len(rows))
     world.advance(), world.retrieve()
 x = where()
 long, wide = np.ptp(x[:, 1]) / 0.12, np.ptp(x[:, 0]) / 0.02
-r = np.roots([1, PULL / MU, 0, -1])
+r = np.roots([1 + K / MU, -K * SLACK / MU, 0, -1])
 want = float(r[(np.abs(r.imag) < 1e-9) & (r.real > 0)][0].real)
 print(f"length {long:.4f} of rest, by hand {want:.4f}; width {wide:.4f}, by hand {want**-0.5:.4f}")
 assert abs(long - want) < 0.01 and abs(wide - want**-0.5) < 0.01

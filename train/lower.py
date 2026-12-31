@@ -119,7 +119,7 @@ def move(s, R, moves, name, out, seat=None, slack=False):
         return hung(s, M[min(max(round(t / chest.DT) - first, 0), len(M) - 1)], who)
 
     pull = None if slack else tense.Pulling(s, d, name, chest.DT)
-    f = chest.Flesh(s, R, drive=drive, seat=seat, tense=pull and (lambda t: pull(t - chest.BUILT)))
+    f = chest.Flesh(s, R, drive=drive, seat=seat, tense=pull and (lambda t, x: pull(t - chest.BUILT, x)))
     seen, t0 = [], time.time()
     for i in range(1, first + len(M)):
         try:
@@ -154,7 +154,7 @@ def follow(s, R, moves, folder):
         M, seen, t0, known = d[name].astype(float), [], time.time(), {}
         at = lambda i: M[min(max(i - first, 0), len(M) - 1)]
         pull = tense.Pulling(s, d, name, chest.DT)
-        f = chest.Flesh(s, R, drive=lambda P, t: hung(s, at(round(t / chest.DT)), known.setdefault(len(P), tree.query(P)[1])), tense=lambda t: pull(t - chest.BUILT))
+        f = chest.Flesh(s, R, drive=lambda P, t: hung(s, at(round(t / chest.DT)), known.setdefault(len(P), tree.query(P)[1])), tense=lambda t, x: pull(t - chest.BUILT, x))
         try:
             for i in range(1, first + len(M)):
                 f.step()

@@ -271,7 +271,7 @@ What is not right yet: leaning forward the flesh hangs less than in the footage 
 
 #### Belly, seat and thighs
 
-[train/lower.py](train/lower.py) does the same with the piece from below the breasts to above the knees, 73,477 blocks. Here the bones move against each other: pelvis, spine and thigh bones go where the skeleton goes in a movement of NeuralMotion, and muscles, fat and skin follow. The page has it under "Belly, seat, thighs". The six seconds of sitting down took 78 on a Tesla T4 that was busy with another simulation as well.
+[train/lower.py](train/lower.py) does the same with the piece from below the breasts to above the knees, 73,477 blocks. Here the bones move against each other: pelvis, spine and thigh bones go where the skeleton goes in a movement of NeuralMotion, and muscles, fat and skin follow. Muscles pull as hard as the movement needs. The page has it under "Belly, seat, thighs". The six seconds of sitting down took 78 on a Tesla T4 that was busy with another simulation as well.
 
 ```sh
 PYTHONPATH=../NeuralCharacterEngine python train/lower.py bones ../NeuralCharacterEngine/examples/alex.glb ../NeuralMotion/motions alex.npz lower.moves.npz
@@ -284,13 +284,34 @@ How far a place on the skin goes at most from where the bones alone would have i
 
 | | Seat | Belly |
 | --- | --- | --- |
-| Walk | 16 | 17 |
-| Jog | 27 | 34 |
-| Jump | 26 | 49 |
-| Squat | 60 | 63 |
-| Sitting down on a hard seat | 45 | 58 |
+| Walk | 16 | 18 |
+| Jog | 23 | 39 |
+| Jump | 22 | 59 |
+| Squat | 65 | 66 |
+| Sitting down on a hard seat | 45 | 64 |
 
-Standing, gravity moves this flesh by 5 mm at most, so the shape of Alex is the same as before here. None of these figures has been held against a measurement yet, and muscles do not get firmer when they work. The five movements as 48 shapes are 0.12 mm off, 3.5 mm at worst (2 MB).
+Standing, gravity moves this flesh by 5 mm at most, so the shape of Alex is the same as before here. None of these figures has been held against a measurement yet. The five movements as 48 shapes are 0.31 mm off, 5.7 mm at worst (2 MB).
+
+##### Muscles that pull
+
+[train/tense.py](train/tense.py) makes the 59 muscles of this piece work. `neuralbody/muscles.py` says how hard each one pulls in every moment, and every block of it then pulls along its fibres with that stress, up to 60 N/cm². What relaxed standing needs is taken off, as Alex was made with it. libuipc has no such material, so [train/fibres.patch](train/fibres.patch) adds it to its CUDA code, and [tests/fibres_gpu.py](tests/fibres_gpu.py) holds it against a sum by hand: a free bar gets 0.9063 of its length, 0.9060 by hand.
+
+- A fibre that is longer than the others of its row pulls harder, by the short-range stiffness of muscle ([Cui et al. 2008](https://pmc.ncbi.nlm.nih.gov/articles/PMC2488157/)). Otherwise muscles gather in lumps.
+- No row gets shorter than its muscle's line says, or than the bones would have it if they are closer. Otherwise the buttock gets a point.
+- Tendons are no blocks. The ends of the meat are drawn to where the line has them, no harder than the muscle itself pulls.
+- Muscles behind a deeply bent hip keep a lever, and the feet also press sideways on the floor. Without both the big buttock muscle would need all its strength for a squat without weights; so it peaks at 44 %. The lever is our own estimate. The live pages do not have the sideways press yet.
+
+Against muscles that never pull (`slack` at the end of the command) the skin is elsewhere by, in mm:
+
+| | On average (rms) | At most |
+| --- | --- | --- |
+| Walk | 2.5 | 15 |
+| Jog | 4.8 | 24 |
+| Jump | 3.8 | 32 |
+| Squat | 3.2 | 19 |
+| Sitting down | 3.7 | 37 |
+
+What is missing: how fast a fibre gets shorter does not change its pull, feathered muscles pull as if their fibres ran along the muscle, and muscles cannot slide past each other. Blocks that lie far from the line of their muscle stay slack.
 
 #### A network that learns from it
 

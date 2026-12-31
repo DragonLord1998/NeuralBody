@@ -63,7 +63,7 @@ def trunk(path, low=0.98, high=1.47, arm=0.30):
 # ---- the simulation ----
 class Flesh:
     """rest: where the corners lie while nothing pulls. drive(corners, seconds): where held corners shall be; None: they stand still.
-    tense(seconds): corners of muscles that pull, where they want to be and how firmly (train/tense.py); only together with drive"""
+    tense(seconds, corners now): corners of muscles that pull, where they want to be and how firmly (train/tense.py); only together with drive"""
 
     def __init__(self, s, rest, dt=DT, drive=None, contact=True, softer=1.0, glass=None, arms=None, seat=None, skin=(SKIN, STIFFENS), tense=None, work="/tmp/chest"):
         from uipc import Engine, Logger, Scene, World, view
@@ -106,7 +106,7 @@ class Flesh:
                 view(v.find("is_constrained"))[on] = 1
                 view(v.find("aim_position"))[on] = self.drive(P, info.frame() * dt).reshape(-1, 3, 1)
                 if tense is not None and name == "flesh":
-                    who, aim, firm = tense(info.frame() * dt)
+                    who, aim, firm = tense(info.frame() * dt, np.array(view(v.find("position"))).reshape(-1, 3))
                     view(v.find("is_constrained"))[who] = firm > 1e-4
                     view(v.find("aim_position"))[who] = aim.reshape(-1, 3, 1)
                     view(v.find("strength_ratio"))[who] = np.maximum(firm, 1e-4)
@@ -188,6 +188,8 @@ class Flesh:
             go.append(lambda name=name, come=come: scene.animator().insert(scene.objects().find(name)[0], come))
         for f in go:
             f()
+        if tense is not None:
+            tense(0.0, rest)  # the pull of the fibres has to be there before the first step
         self.world.init(scene)
 
     def step(self):

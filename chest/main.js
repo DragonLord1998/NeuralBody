@@ -17,7 +17,7 @@ const BELOW = {
   walk: ['Walk', 'The thighs swing past each other, and the seat follows each step.'],
   jog: ['Jog', 'Every step sends a wave through seat and thighs.'],
   jump: ['Jump', 'Belly, seat and thighs arrive after the bones do, and swing out.'],
-  squat: ['Squat', 'The flesh of the seat is drawn tight, and that of the belly folds.'],
+  squat: ['Squat', 'Buttocks and thighs pull and get firm, the skin of the seat is drawn tight, and the belly folds.'],
   chair_sit: ['Sit', 'Seat and thighs are pressed flat on a chair, spread sideways, and come back.'],
 };
 // movements that the network never saw; `made`: put together by chance

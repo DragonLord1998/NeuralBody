@@ -23,7 +23,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] Alex in 250,000 solid blocks of bone, muscle, fat, gland and organs, with the ligaments of the breasts, ready for a slow simulation; a switch on the page with the cube shows them, cut open
 - [x] Alex's breasts hang 6 cm lower, as such flesh does in the slow simulation
 - [x] A slow simulation of the chest on the solid blocks: glass, arms, twist, run, hop, lean; its skin gets firmer as it stretches ([page](https://dragonlord1998.github.io/NeuralBody/chest/))
-- [x] The same slow simulation for belly, seat and thighs, with bones that move against each other: walk, jog, jump, squat, sitting down ([page](https://dragonlord1998.github.io/NeuralBody/chest/), "Belly, seat, thighs")
+- [x] The same slow simulation for belly, seat and thighs, with bones that move against each other: walk, jog, jump, squat, sitting down ([page](https://dragonlord1998.github.io/NeuralBody/chest/), "Belly, seat, thighs"); its muscles pull as hard as the movement needs
 
 ## In progress
 

@@ -1,5 +1,5 @@
 Fibres that pull, for the blocks of libuipc 1.0.1 (https://github.com/spiriMirror/libuipc, Apache 2.0, changed file named below).
-Energy of a block: its flesh as before, and pull x length of the fibre. Set between two steps with uipc_set_fibres (train/tense.py does).
+Energy of a block: its flesh as before, and that of a spring along the fibres. Set between two steps with uipc_set_fibres (train/tense.py does).
 
     git clone --branch v1.0.1 --depth 1 https://github.com/spiriMirror/libuipc && cd libuipc && git apply ../train/fibres.patch
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake \
@@ -8,7 +8,7 @@ Energy of a block: its flesh as before, and pull x length of the fibre. Set betw
     pip install pyuipc==1.0.1, then put build/Release/bin/libuipc_backend_cuda.so in place of the one in uipc/_native
 
 diff --git a/src/backends/cuda/finite_element/constitutions/stable_neo_hookean_3d.cu b/src/backends/cuda/finite_element/constitutions/stable_neo_hookean_3d.cu
-index b624f1a..51215a8 100644
+index b624f1a..5e04af2 100644
 --- a/src/backends/cuda/finite_element/constitutions/stable_neo_hookean_3d.cu
 +++ b/src/backends/cuda/finite_element/constitutions/stable_neo_hookean_3d.cu
 @@ -36,6 +36,7 @@
@@ -19,41 +19,24 @@ index b624f1a..51215a8 100644
  
  namespace uipc::backend::cuda
  {
-@@ -45,10 +46,61 @@ namespace
+@@ -45,10 +46,43 @@ namespace
      // Hessian) replaces the SymEigen-generated SNH + generic make_spd EVD
      namespace SNH = snk1;
  
-+    // Fibres that pull. (x, y, z) is their way in the rest shape, w the pull in Pa of
-+    // the rest cross-section. A fibre that got shorter than FibreFull pulls less, one
-+    // shorter than FibreNone not at all, as the rising limb of a muscle's force-length curve
-+    using Fibre = Eigen::Matrix<Float, 4, 1>;
++    // Fibres that pull. (x, y, z): their way in the rest shape. Then their firmness k, in Pa
++    // of the rest cross-section, and the stretch s0 below which they are slack.
++    // Tension: k (s - s0), s: how long they are against rest
++    using Fibre = Eigen::Matrix<Float, 5, 1>;
 +    std::vector<Fibre>             h_fibres;
-+    bool                           fibres_new = false;
 +    cuda_tool::DeviceBuffer<Fibre> fibres;
-+    constexpr Float                FibreNone = 0.4, FibreFull = 0.7;
 +
-+    cuda_tool::CBufferView<Fibre> fibres_now()
-+    {
-+        if(fibres_new)
-+        {
-+            fibres.resize(h_fibres.size());
-+            if(!h_fibres.empty())
-+                fibres.view().copy_from(h_fibres.data());
-+            fibres_new = false;
-+        }
-+        return fibres.cview();
-+    }
++    cuda_tool::CBufferView<Fibre> fibres_now() { return fibres.cview(); }
 +
 +    __device__ __forceinline__ Float fibre_energy(const Matrix3x3& F, const Fibre& f)
 +    {
 +        Vector3 v    = F * f.head<3>();
-+        Float   l    = v.norm();
-+        Float   wide = FibreFull - FibreNone;
-+        if(l <= FibreNone)
-+            return 0;
-+        if(l < FibreFull)
-+            return f(3) * (l - FibreNone) * (l - FibreNone) / (2 * wide);
-+        return f(3) * (l - FibreFull + 0.5 * wide);
++        Float   more = v.norm() - f(4);
++        return more > 0 ? 0.5 * f(3) * more * more : 0.0;
 +    }
 +
 +    // P: added to dE/dF. K: the second derivative by F d, never negative
@@ -63,14 +46,13 @@ index b624f1a..51215a8 100644
 +        Vector3 v = F * d;
 +        Float   l = v.norm();
 +        K.setZero();
-+        if(l <= FibreNone)
++        if(l <= f(4) || l < 1e-6)
 +            return;
-+        Vector3   n    = v / l;
-+        Float     more = l < FibreFull ? f(3) / (FibreFull - FibreNone) : 0.0;
-+        Float     T    = l < FibreFull ? more * (l - FibreNone) : f(3);
-+        Matrix3x3 nn   = n * n.transpose();
++        Vector3   n  = v / l;
++        Float     T  = f(3) * (l - f(4));
++        Matrix3x3 nn = n * n.transpose();
 +        P += T * n * d.transpose();
-+        K = (more - T / l) * nn + (T / l) * Matrix3x3::Identity();
++        K = (f(3) - T / l) * nn + (T / l) * Matrix3x3::Identity();
 +    }
 +
      constexpr SizeT StencilSize     = 4;
@@ -81,7 +63,7 @@ index b624f1a..51215a8 100644
          cuda_tool::CBufferView<Float>     mus,
          cuda_tool::CBufferView<Float>     lambdas,
          cuda_tool::BufferView<Float>      energies,
-@@ -77,6 +129,8 @@ namespace
+@@ -77,6 +111,8 @@ namespace
          Float E;
  
          SNH::E(E, mu, lambda, F);
@@ -90,7 +72,7 @@ index b624f1a..51215a8 100644
          E *= dt * dt * volumes(I);
          energies(I) = E;
      }
-@@ -88,6 +142,7 @@ namespace
+@@ -88,6 +124,7 @@ namespace
      template <bool Direct, bool ProjectHessian = true>
      __device__ __forceinline__ void StableNeoHookean3D_gradient_hessian(
          int                                    I,
@@ -98,7 +80,7 @@ index b624f1a..51215a8 100644
          cuda_tool::CBufferView<Float>          mus,
          cuda_tool::CBufferView<Float>          lambdas,
          cuda_tool::CBufferView<Vector4i>       indices,
-@@ -118,6 +173,10 @@ namespace
+@@ -118,6 +155,10 @@ namespace
          Matrix3x3 dEdF;
          Float     J;
          SNH::dEdF_with_det(dEdF, J, mu, lambda, F);
@@ -109,7 +91,7 @@ index b624f1a..51215a8 100644
          auto VecdEdF = flatten(dEdF);
          VecdEdF *= Vdt2;
  
-@@ -149,8 +208,18 @@ namespace
+@@ -149,8 +190,18 @@ namespace
  
          if constexpr(ProjectHessian)
          {
@@ -129,7 +111,7 @@ index b624f1a..51215a8 100644
                  const int lo   = min(a, b);
                  const int hi   = max(a, b);
                  const int slot = I * HalfHessianSize + lo * (7 - lo) / 2 + hi;
-@@ -245,6 +314,7 @@ namespace
+@@ -245,6 +296,7 @@ namespace
  
      template <bool ProjectHessian = true>
      __global__ void StableNeoHookean3D_do_compute_gradient_hessian_kernel(
@@ -137,7 +119,7 @@ index b624f1a..51215a8 100644
          cuda_tool::CBufferView<Float>          mus,
          cuda_tool::CBufferView<Float>          lambdas,
          cuda_tool::CBufferView<Vector4i>       indices,
-@@ -261,10 +331,11 @@ namespace
+@@ -261,10 +313,11 @@ namespace
          if(I >= n)
              return;
          StableNeoHookean3D_gradient_hessian<false, ProjectHessian>(
@@ -150,7 +132,7 @@ index b624f1a..51215a8 100644
          cuda_tool::CBufferView<Float>          mus,
          cuda_tool::CBufferView<Float>          lambdas,
          cuda_tool::CBufferView<Vector4i>       indices,
-@@ -281,7 +352,7 @@ namespace
+@@ -281,7 +334,7 @@ namespace
          for(int I = blockIdx.x * blockDim.x + threadIdx.x; I < n;
              I += gridDim.x * blockDim.x)
              StableNeoHookean3D_gradient_hessian<true>(
@@ -159,7 +141,7 @@ index b624f1a..51215a8 100644
      }
  
      // The same, in blocks of Wide threads that still fill an SM each
-@@ -293,6 +364,7 @@ namespace
+@@ -293,6 +346,7 @@ namespace
      template <int Wide>
      __global__ void __launch_bounds__(Wide, 1)
          StableNeoHookean3D_compute_direct_gradient_hessian_wide_kernel(
@@ -167,7 +149,7 @@ index b624f1a..51215a8 100644
              cuda_tool::CBufferView<Float>          mus,
              cuda_tool::CBufferView<Float>          lambdas,
              cuda_tool::CBufferView<Vector4i>       indices,
-@@ -309,7 +381,7 @@ namespace
+@@ -309,7 +363,7 @@ namespace
          if(I >= n)
              return;
          StableNeoHookean3D_gradient_hessian<true>(
@@ -176,7 +158,7 @@ index b624f1a..51215a8 100644
      }
      int cached_sm_count()
      {
-@@ -416,6 +488,7 @@ class StableNeoHookean3D final : public FEM3DConstitution
+@@ -416,6 +470,7 @@ class StableNeoHookean3D final : public FEM3DConstitution
          if(n > 0)
          {
              k<<<cuda_tool::best_grid_dim(n, k), cuda_tool::best_block_dim(k), 0, info.stream()>>>(
@@ -184,7 +166,7 @@ index b624f1a..51215a8 100644
                  mus.cview(),
                  lambdas.cview(),
                  info.energies(),
-@@ -465,7 +538,8 @@ class StableNeoHookean3D final : public FEM3DConstitution
+@@ -465,7 +520,8 @@ class StableNeoHookean3D final : public FEM3DConstitution
                  if(per_block <= wide)
                  {
                      w<<<(n + wide - 1) / wide, wide, 0, info.stream()>>>(
@@ -194,7 +176,7 @@ index b624f1a..51215a8 100644
                          lambdas.cview(),
                          info.indices(),
                          info.xs(),
-@@ -481,7 +555,8 @@ class StableNeoHookean3D final : public FEM3DConstitution
+@@ -481,7 +537,8 @@ class StableNeoHookean3D final : public FEM3DConstitution
                      return;
                  }
                  grid = info.block_cap();
@@ -204,7 +186,7 @@ index b624f1a..51215a8 100644
                                                            lambdas.cview(),
                                                            info.indices(),
                                                            info.xs(),
-@@ -500,7 +575,8 @@ class StableNeoHookean3D final : public FEM3DConstitution
+@@ -500,7 +557,8 @@ class StableNeoHookean3D final : public FEM3DConstitution
                  info.block_cap() > 0 ? info.block_cap() : 4 * cached_sm_count();
              const int bd = spread_fp64_block_dim(n, default_bd, target_blocks);
              grid         = (n + bd - 1) / bd;
@@ -214,7 +196,7 @@ index b624f1a..51215a8 100644
                                                lambdas.cview(),
                                                info.indices(),
                                                info.xs(),
-@@ -526,7 +602,8 @@ class StableNeoHookean3D final : public FEM3DConstitution
+@@ -526,7 +584,8 @@ class StableNeoHookean3D final : public FEM3DConstitution
                      default_bd :
                      spread_fp64_block_dim(n, default_bd, 4 * cached_sm_count());
              const int grid = (n + bd - 1) / bd;
@@ -224,17 +206,22 @@ index b624f1a..51215a8 100644
                                                lambdas.cview(),
                                                info.indices(),
                                                info.xs(),
-@@ -543,6 +620,15 @@ class StableNeoHookean3D final : public FEM3DConstitution
+@@ -543,6 +602,20 @@ class StableNeoHookean3D final : public FEM3DConstitution
  
  REGISTER_SIM_SYSTEM(StableNeoHookean3D);
  
-+// rows of (x, y, z, Pa), one for each tetrahedron in the order of the scene; between two steps
++// rows of (x, y, z, k, s0), one for each tetrahedron in the order of the scene; between two steps
 +extern "C" __attribute__((visibility("default"))) void uipc_set_fibres(const double* rows, int many)
 +{
 +    h_fibres.resize(many);
 +    for(int i = 0; i < many; ++i)
-+        h_fibres[i] = Fibre(rows[4 * i], rows[4 * i + 1], rows[4 * i + 2], rows[4 * i + 3]);
-+    fibres_new = true;
++        h_fibres[i] = Eigen::Map<const Fibre>(rows + 5 * i);
++    // at once, not when a step needs it: steps are recorded as graphs, which take no copies
++    // and keep the address of the buffer. So call it before the first step as well
++    if(fibres.size() != h_fibres.size())
++        fibres.resize(h_fibres.size());
++    fibres.view().copy_from(h_fibres.data());
++    CUDA_TOOL_CHECK(cudaDeviceSynchronize());
 +}
 +
  class DiffStableNeoHookean3D final : public TetDiffReporter<StableNeoHookean3D>

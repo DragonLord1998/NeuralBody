@@ -5,15 +5,28 @@ themselves, get firm against whoever pushes them aside, and press on what lies b
 libuipc; how to build it stands there. Tendons are no blocks. So the two ends of the meat are held where the muscle's line has them: it goes round the
 joints, and its tendons give as much as they do under that pull.
 
-What is taken off: the pull that relaxed standing needs, as Alex was made with it. Fibres shorter than 0.7 of their length pull less, below 0.4 not at
-all. Not in it: fibres get no quicker or slower to pull by how fast they shorten, and feathered muscles pull as if their fibres ran along the muscle."""
+A fibre pulls the harder the longer it is against the others in its row, by the short-range stiffness of muscle (STIFF times the pull for a whole length;
+Cui et al. 2008). Without that some blocks of a row would shrink to nothing and stretch the rest: lumps. A row as a whole keeps its
+length: it gets no shorter than the muscle's line says, or the bones, if they would have it shorter still. Without that muscles bunched up to a point under the skin.
+A tendon draws no harder than its muscle.
+
+How hard each muscle pulls is worked out as in neuralbody/muscles.py, with two things added that make a deep squat what it is in people: muscles behind the hip keep
+a lever there, and the feet also press apart or together on the floor. Before, the big buttock muscle needed all its strength for a squat without weights.
+
+What is taken off: the pull that relaxed standing needs, as Alex was made with it.
+Not in it: fibres get no quicker or slower to pull by how fast they shorten, and feathered muscles pull as if their fibres ran along the muscle."""
 
 import ctypes
 from pathlib import Path
 import numpy as np
 
-STRESS, STATIONS, EVERY = 60e4, 5, 4  # N/m2 at full pull, as in neuralbody/muscles.py; places along the meat; every how many steps they are kept
-ENDS, HELD = 0.1, 600.0  # so much of the meat at each end hangs on the tendon, and how firmly at full pull
+STRESS, STIFF, STATIONS, EVERY, DENSE = 60e4, 23.4, 5, 4, 1060  # N/m2 at full pull, as in neuralbody/muscles.py; places along the meat; every how many steps they are kept; kg/m3
+WIDTH, PAST = 2.5, 0.025  # blocks further from their muscle's line than so many times its half width, or so many metres past its ends, are not its own
+ENDS, HELD = 0.1, 200.0  # so much of the meat at each end hangs on the tendon, and how firmly at full pull
+
+# the levers and the strength that muscles behind the hip keep however far it is bent, as in push/force.js: our estimate, made so that people can rise from a squat
+BEHIND = {"gluteus maximus upper": 0.03, "gluteus maximus lower": 0.04, "biceps femoris long": 0.055, "semitendinosus": 0.055, "semimembranosus": 0.055, "adductor magnus": 0.05}
+LONG = 0.6
 
 
 def rotation(A):
@@ -33,9 +46,48 @@ class Lines:
     def __init__(self, character, blocks):
         import sys
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-        from neuralbody.muscles import SOON, THICK, Muscles
+        from neuralbody.dynamics import JOINTS
+        from neuralbody.muscles import SOON, THICK, WAYS, Muscles
+        from neuralbody.shape import SEGMENTS
 
-        self.c, self.m, self.soon = character, Muscles(character), SOON
+        class Bent(Muscles):
+            """Behind a deeply bent hip the straight lines of the muscles run almost through the joint. In people they keep a lever there: see BEHIND"""
+
+            def lever(self, *a):
+                L, w = super().lever(*a)
+                rows = [k for k, (j, _, axis) in enumerate(self.known) if j.startswith("thigh") and axis[0] > 0.9]
+                for k in rows:
+                    i = [m for m, n in enumerate(self.names) if n[:-2] in BEHIND and n[-2:] == self.known[k][0][-2:]]
+                    L[k, i] = np.maximum(L[k, i], [BEHIND[self.names[m][:-2]] for m in i])
+                return L, w
+
+            def at_length(self, long):
+                return np.maximum(super().at_length(long), [LONG * (n[:-2] in BEHIND) for n in self.names])
+
+        def torques(self, R, at, *a):
+            """neuralbody/dynamics.py lets the floor push both feet the same way. People who stand on two feet also press them apart, or together, just as
+            much as spares hips and knees: that turns nothing in the trunk. At most half of what the less loaded foot carries, or it would slip"""
+            T = type(self).torques(self, R, at, *a)
+            on = [np.flatnonzero(self.foot == SEGMENTS.index(f"foot_{q}")) for q in "lr"]
+            load = [self.push[i, 1].sum() for i in on]
+            if min(load) < 1:
+                return T
+            c = [self.push[i, 1] @ self.feet[i] / n for i, n in zip(on, load)]
+            e = (c[1] - c[0]) * [1, 0, 1]
+            if np.linalg.norm(e) < 0.03:
+                return T
+            e, middle, more = unit(e), self.centres(R, at)[1:], np.zeros_like(T)
+            for q, p, way in zip("lr", c, (e, -e)):
+                for j in ("thigh", "shin", "foot"):
+                    k = JOINTS.index(f"{j}_{q}")
+                    more[k] = -np.cross(p - middle[k], way)
+            much = -(more * T).sum() / (more * more).sum()
+            self.pressed = np.clip(much, -0.5 * min(load), 0.5 * min(load))
+            return T + self.pressed * more
+
+        Bent.known = WAYS
+        self.c, self.m, self.soon = character, Bent(character), SOON
+        self.m.dynamics.torques = torques.__get__(self.m.dynamics)
         m, X, T, mu = self.m, blocks["points"], blocks["blocks"], blocks["muscle"]
         c = X[T].mean(1)
         import lower
@@ -47,7 +99,9 @@ class Lines:
             m.step(*still, 1 / 30, rests=())
         self.usual, self.calm = m.length.copy(), np.maximum(m.pull / m.strong, m.calm)
         m.clear()
+        self.tendon = None
         self.centre, self.along, _ = self.stations(*still)
+        self.meat0 = np.linalg.norm(np.diff(self.centre, axis=1), axis=2).sum(1)
         self.deep, self.rounder = np.zeros((len(self.use), 3)), np.zeros(len(self.use))
         for k, i in enumerate(self.use):
             q = X[np.unique(T[mu == i])]
@@ -61,20 +115,41 @@ class Lines:
                 rest, full = THICK[name]
                 self.rounder[k] = np.clip(full / rest - 1, 0, 0.35)
 
+    @staticmethod
+    def rounded(p, touch, within):
+        """where a muscle lies on a wheel it does not go to the corner: three points for each, where it comes to the wheel, the top, where it leaves"""
+        e = np.linalg.norm(np.diff(p, axis=0), axis=1)
+        near = np.minimum(touch, 0.49 * np.minimum(np.r_[np.inf, e], np.r_[e, np.inf]))
+        way = np.diff(p, axis=0) / np.maximum(e, 1e-9)[:, None]
+        o = np.repeat(p[:, None], 3, axis=1)
+        o[1:, 0] -= near[1:, None] * way
+        o[:-1, 2] += near[:-1, None] * way
+        o[:, 1] += within * (near / np.maximum(touch, 1e-9))[:, None]
+        return o.reshape(-1, 3)
+
     def stations(self, turns, places):
         m = self.m
         P, _, _ = m.ways(turns, places)
         A, B = turns[m.bone][m.a], turns[m.bone][m.b]
-        C, W, Q = [], [], []
+        C, Q, cords = [], [], []
         for i in self.use:
             s = slice(m.start[i], m.end[i])
-            p = P[s]
+            p = self.rounded(P[s], m.touch[s], m.within[s])
             at = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
-            mid, half = 0.5 * (m.meat[i, 0] + m.meat[i, 1]) * at[-1], 0.5 * m.length[i]
-            spots = np.clip(np.linspace(mid - half, mid + half, STATIONS), 0, at[-1])
+            if self.tendon is None:  # standing
+                ends = m.meat[i] * at[-1]
+                cords.append([ends[0], at[-1] - ends[1]])
+            else:  # tendons keep their length, so the meat takes up what the line gains; what is left over, as they give a little, is shared between both
+                a, b = self.tendon[len(C)]
+                more = at[-1] - a - b - (self.meat0[len(C)] + m.length[i] - self.usual[i])
+                share = a / max(a + b, 1e-9)
+                ends = [a + share * more, at[-1] - b - (1 - share) * more]
+            spots = np.clip(np.linspace(*ends, STATIONS), 0, at[-1])
             C.append(np.stack([np.interp(spots, at, p[:, k]) for k in range(3)], 1))
-            R = 0.5 * (A[s] + B[s])
+            R = np.repeat(0.5 * (A[s] + B[s]), 3, axis=0)
             Q.append(np.stack([np.interp(spots, at, R[:, a, b]) for a in range(3) for b in range(3)], 1).reshape(-1, 3, 3))
+        if self.tendon is None:
+            self.tendon = np.array(cords)
         C = np.array(C)
         way = unit(np.gradient(C, axis=1))
         return C, way, rotation(np.array(Q))
@@ -115,11 +190,14 @@ class Pulling:
     def __init__(self, s, d, name, dt):
         from scipy.interpolate import CubicSpline
 
+        from lower import hung
+
         use, centre = d["tense_use"], d["tense_centre"]
         T, X, n = s["T"], s["X"], len(s["X"])
         a = X[T]
         v = np.abs(np.einsum("na,na->n", np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), a[:, 3] - a[:, 0]))
-        share = np.array([np.bincount(T[s["muscle"] == i].ravel(), np.repeat(v[s["muscle"] == i], 4), n) for i in use])
+        mine = self.own(s, use, centre, v / 6)
+        share = np.array([np.bincount(T[mine == k].ravel(), np.repeat(v[mine == k], 4), n) for k in range(len(use))])
         whole = np.bincount(T.ravel(), np.repeat(v, 4), n)
         self.of = share.argmax(0)
         self.part = share[self.of, np.arange(n)] / whole
@@ -138,24 +216,80 @@ class Pulling:
         # the ends
         s_ = (self.k + self.w) / (STATIONS - 1)
         low, high = (np.array([np.quantile(s_[self.of == m], q) if (self.of == m).any() else 0 for m in range(len(use))])[self.of] for q in (ENDS, 1 - ENDS))
-        i = np.flatnonzero(((s_ <= low) | (s_ >= high)) & (self.part > 0.5))
+        i = ((s_ <= low) | (s_ >= high)) & (self.part > 0.5)
+        i = np.flatnonzero(i)
         self.on, self.of, self.x, self.k, self.w = self.on[i], self.of[i], self.x[i], self.k[i], self.w[i]
-        # the fibres
-        self.rows, self.muscle = np.zeros((len(T), 4)), np.full(len(T), -1)
-        for k, m in enumerate(use):
-            self.muscle[s["muscle"] == m] = k
-        self.muscle[s["kind"] != 2] = -1
-        self.rows[:, :3] = unit(s["fibre"])
+        # a tendon pulls no harder than its muscle: past this distance from its place an end is drawn by just that force
+        end = 2 * self.of + (s_[i] >= high[i])
+        mass = np.bincount(end, DENSE * whole[self.on] / 24, 2 * len(use))
+        area = np.array([v[mine == k].sum() / 6 / np.linalg.norm(np.diff(c, axis=0), axis=1).sum() for k, c in enumerate(centre)])
+        self.reach = STRESS * area[self.of] * dt**2 / (HELD * mass[end])
+        # the fibres, and the rows they stand in: blocks side by side, less than 2 cm apart across the muscle
+        self.muscle = mine
+        self.with_ = np.flatnonzero(self.muscle >= 0)
+        T_, d_ = T[self.with_], unit(s["fibre"][self.with_].astype(float))
+        R_ = s["X"][T_]
+        inverse = np.linalg.inv(np.stack((R_[:, 1] - R_[:, 0], R_[:, 2] - R_[:, 0], R_[:, 3] - R_[:, 0]), 2))
+        e = np.einsum("nab,nb->na", inverse, d_)  # F d = sum of edges x e
+        self.blocks, self.edge = T_, np.c_[-e.sum(1), e]
+        self.volume, self.row, many = v[self.with_], np.zeros(len(T_), int), 0
+        middle = R_.mean(1)
+        for k in range(len(use)):
+            on = np.flatnonzero(self.muscle[self.with_] == k)
+            if not len(on):
+                continue
+            C, far = centre[k], None
+            for j in range(STATIONS - 1):
+                e = C[j + 1] - C[j]
+                w = np.clip((middle[on] - C[j]) @ e / (e @ e), 0, 1)
+                o = middle[on] - C[j] - w[:, None] * e
+                r = np.linalg.norm(o, axis=1)
+                far, off = (r, o) if far is None else (np.minimum(far, r), np.where((r < far)[:, None], o, off))
+            t_ = unit(C[-1] - C[0])
+            side = unit(np.cross(t_, [0.3, 0.2, 0.93]))
+            cell = np.floor(np.c_[off @ side, off @ np.cross(t_, side)] / 0.02).astype(int)
+            _, which = np.unique(cell, axis=0, return_inverse=True)
+            self.row[on] = many + which.ravel()
+            many += which.max() + 1
+        self.rows = np.zeros((len(T), 5))
+        self.rows[self.with_, :3] = d_
         M, P = d[f"{name}_maps"], d[f"{name}_pull"]
         t = np.arange(len(M)) * EVERY * dt
         self.maps, self.pull, self.end = CubicSpline(t, M.reshape(len(M), -1)), CubicSpline(t, P), t[-1]
-        self.shape, self.library = M.shape[1:], None
+        self.shape, self.library, self.last = M.shape[1:], None, None
+        self.way, self.dt, self.bones = unit(centre[:, 1] - centre[:, 0]), dt, lambda i: hung(s, d[name][min(i, len(d[name]) - 1)].astype(float))
 
-    def __call__(self, t):
-        """sets the pull of all fibres; gives the corners at the ends of muscles, where they shall be and how firmly"""
+    @staticmethod
+    def own(s, use, centre, v):
+        """which muscle of the list every block pulls for, or -1. The blocks were given to the nearest muscle, so some lie far from where it runs, or past
+        its end where in life there is tendon: they stay slack"""
+        c, mine = s["X"][s["T"]].mean(1), np.full(len(s["T"]), -1)
+        for k, m in enumerate(use):
+            on = np.flatnonzero((s["muscle"] == m) & (s["kind"] == 2))
+            C, far = centre[k], np.full(len(on), np.inf)
+            for j in range(STATIONS - 1):
+                e = C[j + 1] - C[j]
+                w = np.clip((c[on] - C[j]) @ e / (e @ e), 0, 1)
+                far = np.minimum(far, np.linalg.norm(c[on] - C[j] - w[:, None] * e, axis=1))
+            long = np.linalg.norm(np.diff(C, axis=0), axis=1).sum()
+            past = np.maximum((C[0] - c[on]) @ unit(C[1] - C[0]), (c[on] - C[-1]) @ unit(C[-1] - C[-2]))
+            mine[on[(far < WIDTH * np.sqrt(v[on].sum() / long / np.pi)) & (past < PAST)]] = k
+        return mine
+
+    def stretch(self, x):
+        """how long each fibre is against standing, and the mean of its row"""
+        s = np.linalg.norm(np.einsum("nk,nka->na", self.edge, x[self.blocks]), axis=1)
+        return s, (np.bincount(self.row, s * self.volume) / np.bincount(self.row, self.volume))[self.row]
+
+    def __call__(self, t, x):
+        """sets the pull of all fibres; gives the corners at the ends of muscles, where they shall be and how firmly. x: where all corners are now"""
         t = min(max(t, 0), self.end)
         M, pull = self.maps(t).reshape(self.shape), np.clip(self.pull(t), 0, 1)
-        self.rows[:, 3] = STRESS * np.where(self.muscle >= 0, pull[self.muscle], 0)
+        self.rows[self.with_, 3] = STIFF * STRESS * pull[self.muscle[self.with_]]
+        # no muscle gets shorter than its line says, or than the bones would have it if they are closer: past that its pull fades, within 4 % of its length
+        line = np.linalg.norm(np.einsum("mab,mb->ma", M[:, 0, :, :3], self.way), axis=1)[self.muscle[self.with_]]
+        now, bones = self.stretch(x)[1], self.stretch(self.bones(round(t / self.dt)))[1]
+        self.rows[self.with_, 4] = now - np.clip(1 / STIFF + now - np.minimum(line, bones), 0, 1 / STIFF)
         if self.library is None:
             import uipc
 
@@ -163,4 +297,8 @@ class Pulling:
         self.library.uipc_set_fibres(self.rows.ctypes.data_as(ctypes.c_void_p), len(self.rows))
         go = lambda k: np.einsum("nab,nb->na", M[self.of, k], self.x)
         aim = go(self.k) * (1 - self.w[:, None]) + go(self.k + 1) * self.w[:, None]
+        here = x[self.on] + (0 if self.last is None else aim - self.last)  # it is carried along
+        self.last, way = aim, aim - here
+        far = np.linalg.norm(way, axis=1)
+        aim = here + way * np.minimum(1, self.reach / np.maximum(far, 1e-9))[:, None]
         return self.on, aim, HELD * pull[self.of]
