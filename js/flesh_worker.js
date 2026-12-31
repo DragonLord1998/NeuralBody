@@ -39,6 +39,8 @@ async function start({ from, mesh: as, names, softness, bears, carried, springs,
   made.much = made.strong = rises(wanted.muscles);
   pace = new Pace(leaves());
   skin = made;
+  // without them flesh goes on by its springs, so this is worth a line and no more
+  if (wanted.network) made.learn().then(share, (e) => console.warn(`the learned flesh did not come: ${e.message}`));
   postMessage({
     t: 'ready',
     names: made.names,
@@ -60,7 +62,9 @@ const rises = (muscles) => (muscles === true ? 1 : Math.min(Math.max(Number(musc
 function share() {
   skin.flexes = Boolean(wanted.muscles) && pace.has('muscles');
   skin.strong = rises(wanted.muscles);
-  skin.tissue.lean(wanted.network && pace.has('network'));
+  const network = wanted.network && pace.has('network');
+  skin.tissue.lean(network);
+  if (skin.tissue.learned) skin.tissue.learned.wanted = network;
 }
 
 // colour, sweat and water change slowly: ten times a second is enough, unless something presses

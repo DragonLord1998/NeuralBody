@@ -503,7 +503,7 @@ export class Contact {
   // where every point of the soft layer is, with breath and muscles, which only the skin above it knows -> metres that the bones have moved one at most
   places(tissue) {
     const { n, q, w, out, more, groups, was } = this;
-    const u = tissue.u[0];
+    const u = tissue.hung();
     const [x, axes] = tissue.last;
     this.axes = axes;
     let moved = 0;

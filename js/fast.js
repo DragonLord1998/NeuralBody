@@ -2,7 +2,7 @@
 // The module is put together here, instruction by instruction, so there is nothing to compile and no file nobody can read.
 // The tables of the network are 24 numbers wide (six vectors of four). If the browser cannot do this, fast() gives null and tissue.js uses its own loops.
 
-const WIDE = 24;
+export const WIDE = 24;
 const I32 = 0x7f;
 const V128 = 0x7b;
 

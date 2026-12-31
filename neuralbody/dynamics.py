@@ -132,7 +132,28 @@ class Dynamics:
         if self.rests:
             F, M = self.handed(f - self.each(push), np.cross(x, f) + dL - self.each(np.cross(feet, push)))
         self.push, self.feet, self.left = push, feet, left
-        return (M - np.cross(self.centres(R, at), F))[1:]
+        return self.braced(R, at, (M - np.cross(self.centres(R, at), F))[1:])
+
+    def braced(self, R, at, T):
+        """The floor pushes both feet the same way so far. People who stand on two feet also press them apart, or together, just as much as spares hips
+        and knees; that turns nothing in the trunk. At most half of what the less loaded foot carries, or it would slip"""
+        on = [np.flatnonzero(self.foot == SEGMENTS.index(f"foot_{q}")) for q in "lr"]
+        load = [self.push[i, 1].sum() for i in on]
+        self.pressed = 0.0
+        if min(load) < 1:
+            return T
+        p = [self.push[i, 1] @ self.feet[i] / n for i, n in zip(on, load)]
+        e = (p[1] - p[0]) * [1, 0, 1]
+        wide = np.linalg.norm(e)
+        if wide < 0.03:
+            return T
+        c, more = self.centres(R, at)[1:], np.zeros_like(T)
+        for q, foot, way in zip("lr", p, (e / wide, -e / wide)):
+            for j in ("thigh", "shin", "foot"):
+                k = JOINTS.index(f"{j}_{q}")
+                more[k] = -np.cross(foot - c[k], way)
+        self.pressed = float(np.clip(-(more * T).sum() / (more * more).sum(), -0.5 * min(load), 0.5 * min(load)))
+        return T + self.pressed * more
 
     def each(self, at_soles):
         out = np.zeros((len(self.bone), 3))

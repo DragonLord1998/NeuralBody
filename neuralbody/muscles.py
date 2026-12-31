@@ -39,6 +39,10 @@ for _s, _m in (("l", 1), ("r", -1)):
         (f"foot_{_s}", f"shin_{_s}", np.array([1.0, 0, 0])),
         (f"foot_{_s}", f"shin_{_s}", np.array([0, 0, 1.0])),
     ]
+# Behind a deeply bent hip the straight lines of the muscles run almost through the joint. In people they keep a lever there, or nobody could rise from a squat:
+# so much of it in metres, and so much of their strength. Our estimate, the same as in push/force.js
+BEHIND = {"gluteus maximus upper": 0.03, "gluteus maximus lower": 0.04, "biceps femoris long": 0.055, "semitendinosus": 0.055, "semimembranosus": 0.055, "adductor magnus": 0.05}
+LONG = 0.6
 
 
 def share(A, need, low, power=2, soft=4e-4, guess=None, rounds=30):
@@ -120,6 +124,10 @@ class Muscles:
         self.way_joint = np.array([JOINTS.index(j) for j, _, _ in WAYS])
         self.way_bone = np.array([self.part[b] for _, b, _ in WAYS])
         self.way_axis = np.array([a for _, _, a in WAYS], float)
+        least = [BEHIND.get(k[:-2], 0) for k in self.names]
+        self.keeps = np.array([LONG * (v > 0) for v in least])
+        bends = lambda way, k: way[0].startswith("thigh") and way[2][0] > 0.9 and way[0][-2:] == k[-2:]
+        self.behind = np.array([[v if v and bends(way, k) else -np.inf for k, v in zip(self.names, least)] for way in WAYS])
         # standing: the arms hang, there the fibres have their best length; the skin is measured in the pose of the file
         stand = {f"{r}_{q}": self.hang(q) for q in "lr" for r in ("upper_arm", "forearm", "hand")}
         import nce
@@ -282,11 +290,12 @@ class Muscles:
         w = np.einsum("nab,nb->na", turns[self.bone][self.way_bone], w)
         j = self.way_joint
         each = w @ T.T - np.cross(w, at[j]) @ f.T  # w . (P x f) - w . (joint x f)
-        return np.add.reduceat(each * self.moves[j], self.start, axis=1), w
+        L = np.add.reduceat(each * self.moves[j], self.start, axis=1)
+        return np.maximum(L, self.behind), w
 
     def at_length(self, long):
         """so much of its strength a muscle has at a length: far from its best one it is weaker"""
-        return np.exp(-(((long - 1) / 0.55) ** 2)) * np.cos(self.slant)
+        return np.maximum(np.exp(-(((long - 1) / 0.55) ** 2)) * np.cos(self.slant), self.keeps)
 
     def short(self, line, tight):
         """how long the meat is: its tendons keep their length, but give a little when pulled"""

@@ -205,6 +205,7 @@ export class Tissue {
     this.do = { dense, thin, over, positive };
     if (this.able) this.connect(quick, table);
     this.bears = 0; // how hard a movement may pull at most, in g; 0: as hard as it does. See tissue.py
+    this.learned = null; // the networks that copy the slow simulation, where there are any: learned.js
     this.carried = 1; // how much of it is carried by what somebody wears: 1, a suit; 0, nothing. See tissue.py
     this.softness = this.tensed = 1;
     // what muscles do to the flesh above them; files made before 28 December 2026 do not say it
@@ -631,14 +632,54 @@ export class Tissue {
     }
   }
 
-  out(dents = null) {
-    const { d, n, moved, skin, offset } = this;
-    const u = dents ? this.sum : this.u[0];
-    if (dents) for (let k = 0; k < u.length; k++) u[k] = this.u[0][k] + dents[k];
+  /** how far each point of the soft layer has gone, in its own axes, without what presses: by the springs, or as learned.js says */
+  hung() {
+    const { learned, n, d } = this;
+    const [u] = this.u;
+    if (!learned) return u;
+    const hung = (this.hangs ??= new Float32Array(3 * n));
+    const { near, share, here } = learned;
+    for (let i = 0; i < n; i++) {
+      const mine = 1 - share[i] * here;
+      for (let q = 0; q < 3; q++) {
+        const k = 9 * i + q;
+        hung[3 * i + q] = mine * u[3 * i + q] + d.frame[k] * near[3 * i] + d.frame[k + 3] * near[3 * i + 1] + d.frame[k + 6] * near[3 * i + 2];
+      }
+    }
+    return hung;
+  }
+
+  // the way of every point of the soft layer -> of the closed skin, in the axes of the file
+  spread(u) {
+    const { d, n, moved, skin } = this;
     for (let i = 0; i < n; i++)
       for (let p = 0; p < 3; p++)
         moved[i * 4 + p] = d.frame[i * 9 + 3 * p] * u[i * 3] + d.frame[i * 9 + 3 * p + 1] * u[i * 3 + 1] + d.frame[i * 9 + 3 * p + 2] * u[i * 3 + 2];
     this.do.over(d.lay_at, d.lay_of, d.lay_by, moved, skin);
+  }
+
+  out(dents = null) {
+    const { d, skin, offset, learned } = this;
+    if (learned) {
+      // the springs, where the networks leave them something to say; the networks; and what presses
+      const { on, whole, way, here } = learned;
+      this.spread(this.u[0]);
+      for (let k = 0; k < on.length; k++) {
+        const o = 4 * on[k];
+        const mine = 1 - whole[k] * here;
+        for (let p = 0; p < 3; p++) skin[o + p] = mine * skin[o + p] + way[3 * k + p];
+      }
+      if (dents) {
+        const hangs = (this.hangs_ ??= new Float32Array(skin.length));
+        hangs.set(skin);
+        this.spread(dents);
+        for (let k = 0; k < hangs.length; k++) skin[k] += hangs[k];
+      }
+    } else if (dents) {
+      const u = this.sum;
+      for (let k = 0; k < u.length; k++) u[k] = this.u[0][k] + dents[k];
+      this.spread(u);
+    } else this.spread(this.u[0]);
     const { one } = d;
     for (let i = 0; i < one.length; i++) {
       const o = 4 * one[i];
