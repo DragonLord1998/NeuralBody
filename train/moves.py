@@ -43,7 +43,8 @@ def of_file(c, motion, seconds, faster=None):
     j = c.roles["chest"]
     n = round(seconds * RATE)
     clock = np.arange(n) / RATE if faster is None else np.cumsum(faster(np.arange(n) / RATE)) / RATE
-    M = np.array([c.matrices(*motion.on(c, t))[j] for t in clock])
+    M = np.array([c.matrices(R, c.places(R, h))[j] for R, h in (motion.on(c, t) for t in clock)])
+    M[:, :, 3] += HIP - (same := c.matrices(np.tile(np.eye(3), (len(c.parent), 1, 1)), c.joints)[j])[:, :3] @ HIP - same[:, 3]  # from where the file stands
     R = M[:, :, :3]
     return stand_first(R, R @ HIP + M[:, :, 3] - HIP)
 

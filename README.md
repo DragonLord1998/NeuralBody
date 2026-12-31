@@ -8,7 +8,7 @@ What lies under the skin: soft tissue, muscles that bulge, ribs and lungs that b
 
 **[Push Alex with a cube](https://dragonlord1998.github.io/NeuralBody/push/)**: fly a cube into Alex, by finger or mouse. The flesh gives way, and 132 muscles bring Alex back to standing, with steps where they are needed: see [below](#pushed-by-a-cube). **Blocks** shows what Alex is made of inside, cut open wherever you like: see [below](#solid-blocks).
 
-**[The slow simulation of the chest](https://dragonlord1998.github.io/NeuralBody/chest/)**: glass, arms, twist, run, hop and lean, to turn, slow down and stop: see [below](#the-slow-simulation-of-the-chest).
+**[The slow simulation of the chest](https://dragonlord1998.github.io/NeuralBody/chest/)**: glass, arms, twist, run, hop and lean, to turn, slow down and stop; a second part shows belly, seat and thighs in a walk, a jog, a jump, a squat and sitting down: see [below](#the-slow-simulation-of-the-chest).
 
 Give it a rigged character and how it moves. It works out how hard every joint has to turn, which muscles do that, how the skin rises above them, how the soft parts swing, how the body breathes, and where the skin flushes and sweats. Everything comes from formulas and published measurements. It needs no scan and no anatomy model.
 
@@ -252,7 +252,7 @@ python train/chest.py measure alex.npz rest.npz run.npz              # the figur
 - **She hangs as the simulation left her.** Until 30 December 2026 her breasts stood higher than such flesh would. So it was made four times softer, with a weak skin, and allowed to sag: the tips came to rest 6 cm lower. That shape, and only the shape, is the new Alex ([train/reshape.py](train/reshape.py) puts it into every file that holds her); in the movements flesh and skin have their real firmness.
 - **The skin** is a thin shell on the blocks. Breast skin is soft at first (15 to 20 kPa) and gets much firmer somewhere between 10 and 60 % of stretch ([measured on samples](https://pmc.ncbi.nlm.nih.gov/articles/PMC5582008)). Ours begins with 20 kPa. How fast it gets firmer is the one number that was chosen by the result: with skin that stiffens four times more slowly the tips travel 25 cm in the run.
 - **Contact**: skin does not go through skin or glass, and rubs on it.
-- **On the page** the movements are played back, as a mix of 48 shapes that were found in them ([chest/moves.js](chest/moves.js)). The slider shows how few of them would do. Nothing is learned yet, and there is no movement but these six.
+- **On the page** the movements are played back, as a mix of 48 shapes that were found in them ([chest/moves.js](chest/moves.js)). The slider shows how few of them would do. These six are the simulation itself; what a network makes of it stands [further down](#a-network-that-learns-from-it).
 
 | The chest | Result |
 | --- | --- |
@@ -269,14 +269,37 @@ What is not right yet: leaning forward the flesh hangs less than in the footage 
 
 `node tests/chest_page.mjs` checks the page.
 
+#### Belly, seat and thighs
+
+[train/lower.py](train/lower.py) does the same with the piece from below the breasts to above the knees, 73,477 blocks. Here the bones move against each other: pelvis, spine and thigh bones go where the skeleton goes in a movement of NeuralMotion, and muscles, fat and skin follow. The page has it under "Belly, seat, thighs". The six seconds of sitting down took 78 on a Tesla T4 that was busy with another simulation as well.
+
+```sh
+PYTHONPATH=../NeuralCharacterEngine python train/lower.py bones ../NeuralCharacterEngine/examples/alex.glb ../NeuralMotion/motions lower.moves.npz
+python train/lower.py rest alex.npz rest.lower.npz
+python train/lower.py move alex.npz rest.lower.npz lower.moves.npz squat squat.npz
+python train/lower.py measure alex.npz rest.lower.npz squat.npz
+```
+
+How far a place on the skin goes at most from where the bones alone would have it, in mm. That is swinging and pressing together, and also the fold and the bulge of a bent hip:
+
+| | Seat | Belly |
+| --- | --- | --- |
+| Walk | 16 | 17 |
+| Jog | 27 | 34 |
+| Jump | 26 | 49 |
+| Squat | 60 | 63 |
+| Sitting down on a hard seat | 45 | 58 |
+
+Standing, gravity moves this flesh by 5 mm at most, so the shape of Alex is the same as before here. None of these figures has been held against a measurement yet, and muscles do not get firmer when they work. The five movements as 48 shapes are 0.12 mm off, 3.5 mm at worst (2 MB).
+
 #### A network that learns from it
 
-On trial, not on any page yet. [train/moves.py](train/moves.py) puts together 71 movements, 10 minutes in all: walks, jumps, bending down, lying down and others from NeuralMotion, and made-up ones that mix leaning, turning, bouncing and dead stops. `chest.py follow` simulates them, and [train/learn.py](train/learn.py) teaches a network of 73,000 numbers to go on from one 60th of a second to the next by itself. Nine of the movements it never sees; they are the test. It knows only how the rib cage moves: no glass, no arms, no clothes.
+On trial: the page has it under "Learned", so far with a network that was trained for 30 seconds on seven clips. On movements it never saw the skin is 3.1 mm off where it moves by 14.4; the best linear rule is 5.8 off. The full training follows. [train/moves.py](train/moves.py) puts together 71 movements, 10 minutes in all: walks, jumps, bending down, lying down and others from NeuralMotion, and made-up ones that mix leaning, turning, bouncing and dead stops. `chest.py follow` simulates them, and [train/learn.py](train/learn.py) teaches a network of 73,000 numbers to go on from one 60th of a second to the next by itself. Nine of the movements it never sees; they are the test. It knows only how the rib cage moves: no glass, no arms, no clothes.
 
 ```sh
 PYTHONPATH=../NeuralCharacterEngine python train/moves.py ../NeuralCharacterEngine/examples/alex.glb ../NeuralMotion/motions moves.npz
 python train/chest.py follow alex.npz rest.npz moves.npz clips/      # 3 hours on a Tesla T4; can be stopped and started at will
-python train/learn.py clips/ alex.npz moves.npz chest.net.npz
+python train/learn.py clips/ moves.npz chest.net.npz
 ```
 
 ## Measured

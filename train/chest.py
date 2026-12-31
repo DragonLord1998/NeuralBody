@@ -56,7 +56,7 @@ def trunk(path, low=0.98, high=1.47, arm=0.30):
     cut = new[np.unique(np.delete(T, on, 0))]
     held[cut[cut >= 0]] = True
     all_ = lambda f: (f >= 0).all(1)
-    return dict(X=X, T=t, volume=volumes(X, t), held=held, skin=skin[all_(skin)], cables=cables[all_(cables)], area=d["cable_area"][all_(cables)],
+    return dict(X=X, T=t, volume=volumes(X, t), held=held, who=use, skin=skin[all_(skin)], cables=cables[all_(cables)], area=d["cable_area"][all_(cables)],
                 **{k: d[k][on] for k in ("kind", "breast", "shear", "dense")})
 
 
@@ -64,7 +64,7 @@ def trunk(path, low=0.98, high=1.47, arm=0.30):
 class Flesh:
     """rest: where the corners lie while nothing pulls. drive(corners, seconds): where held corners shall be; None: they stand still"""
 
-    def __init__(self, s, rest, dt=DT, drive=None, contact=True, softer=1.0, glass=None, arms=None, skin=(SKIN, STIFFENS), work="/tmp/chest"):
+    def __init__(self, s, rest, dt=DT, drive=None, contact=True, softer=1.0, glass=None, arms=None, seat=None, skin=(SKIN, STIFFENS), work="/tmp/chest"):
         from uipc import Engine, Logger, Scene, World, view
         from uipc import constitution as law
         from uipc import geometry as geo
@@ -156,6 +156,14 @@ class Flesh:
             put(m.vertices(), "is_fixed", np.ones(625, np.int32))
             other.apply_to(m)
             add("glass", m)
+        if seat is not None:  # a flat seat with a round front edge: how high, where the edge is, how wide
+            points, faces = bench(*seat)
+            m = geo.trimesh(points, faces)
+            geo.label_surface(m)
+            law.NeoHookeanShell().apply_to(m, law.ElasticModuli2D.youngs_poisson(1e6, 0.3), 1000.0, 1e-4)
+            put(m.vertices(), "is_fixed", np.ones(len(points), np.int32))
+            other.apply_to(m)
+            add("seat", m)
         for side in (1, -1) if arms else ():  # two upper arms that come in from the sides
             points, faces = arm(side)
             m = geo.trimesh(points, faces)
@@ -231,6 +239,17 @@ def arm(side, thick=0.045, low=1.08, high=1.36, x=0.232, z=0.16, around=28, ring
     return P + [side * x, 0, z], F.astype(np.int32)
 
 
+def bench(high, front, wide=0.30, deep=0.45, edge=0.03):
+    """-> corners, faces: the top of a seat whose front edge at z = front is rounded"""
+    a = np.linspace(np.pi / 2, 0, 7)
+    side = np.r_[np.c_[np.linspace(front - deep, front - edge, 22)[:-1], np.full(21, high)], np.c_[front - edge + edge * np.cos(a), high - edge + edge * np.sin(a)], [[front, high - 0.10]]]
+    x = np.linspace(-wide, wide, 31)
+    P = np.stack([np.repeat(x[:, None], len(side), 1), np.tile(side[:, 1], (31, 1)), np.tile(side[:, 0], (31, 1))], 2).reshape(-1, 3)
+    i, j = (q.ravel() for q in np.meshgrid(np.arange(30), np.arange(len(side) - 1), indexing="ij"))
+    c = lambda i, j: i * len(side) + j
+    return P, np.r_[np.c_[c(i, j), c(i, j + 1), c(i + 1, j + 1)], np.c_[c(i, j), c(i + 1, j + 1), c(i + 1, j)]].astype(np.int32)
+
+
 def closes(t):
     """metres that each arm has come in"""
     return 0.075 * (ease(t, 0.3, 1.5) - ease(t, 3.0, 4.0))
@@ -288,6 +307,19 @@ def move(s, R, what, out, softer=1.0, skin=(SKIN, STIFFENS)):
     np.savez_compressed(out, Q=np.array(seen), what=what, dt=4 * DT)
 
 
+def kept(file, own, M, took):
+    """own: steps x corners x 3, how far the skin is from where its bones would have it; as a sum of 160 shapes. M: where the bones are"""
+    D = own.reshape(len(own), -1)
+    e, V = np.linalg.eigh(D @ D.T)
+    U = V[:, ::-1][:, :160]
+    S = U.T @ D
+    off = np.linalg.norm((U @ S - D).reshape(len(D), -1, 3), axis=2)
+    half = file.with_suffix(".part.npz")
+    np.savez(half, U=U.astype(np.float32), S=S.astype(np.float32), M=M.astype(np.float32))
+    half.rename(file)
+    print(f"{file.stem}: {len(own) / 60:.1f} s in {took:.0f} s; kept to {1000 * np.sqrt((off**2).mean()):.3f} mm, {1000 * off.max():.2f} at worst", flush=True)
+
+
 def follow(s, R, moves, folder, skin=(SKIN, STIFFENS)):
     """All movements of train/moves.py, one file each, to learn from; what is there already is left out, so it can be stopped and started at will.
     Kept is the skin as seen from the rib cage, 60 times a second, as a sum of shapes that is right to about 0.02 mm."""
@@ -310,15 +342,7 @@ def follow(s, R, moves, folder, skin=(SKIN, STIFFENS)):
             print(f"{name}: {e} after {len(seen) / 60:.1f} s", flush=True)
         if len(seen) < 60:
             continue
-        D = (np.array(seen) - s["X"][rim]).reshape(len(seen), -1)
-        e, V = np.linalg.eigh(D @ D.T)
-        U = V[:, ::-1][:, :160]
-        S = U.T @ D
-        off = np.linalg.norm((U @ S - D).reshape(len(D), -1, 3), axis=2)
-        half = folder / f"{name}.part.npz"
-        np.savez(half, U=U.astype(np.float32), S=S.astype(np.float32), M=M[::2][: len(seen)].astype(np.float32))
-        half.rename(folder / f"{name}.npz")
-        print(f"{name}: {len(seen) / 60:.1f} s in {time.time() - t0:.0f} s; kept to {1000 * np.sqrt((off**2).mean()):.3f} mm, {1000 * off.max():.2f} at worst", flush=True)
+        kept(folder / f"{name}.npz", np.array(seen) - s["X"][rim], M[::2][: len(seen)], time.time() - t0)
         del f
 
 

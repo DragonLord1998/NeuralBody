@@ -1,8 +1,9 @@
 """Teaches a small network what the slow simulation of the chest knows. PyTorch; minutes on a graphics card, longer without.
 
     python train/chest.py follow alex.npz rest.npz moves.npz clips/
-    python train/learn.py clips/ alex.npz moves.npz chest.net.npz --minutes 20
-    python train/learn.py clips/ alex.npz moves.npz chest.net.npz --test        only the numbers, on movements it never saw
+    python train/learn.py clips/ moves.npz chest.net.npz --minutes 20
+    python train/learn.py clips/ moves.npz chest.net.npz --test        only the numbers, on movements it never saw
+    python train/learn.py clips/ moves.npz chest.net.npz --page chest/chest.net      for the page chest/, with those movements
 
 The skin is a sum of shapes, found from the clips it may see. The network gets how strongly each shape is there now and one step ago, and what pulls at the
 flesh as seen from the rib cage: gravity less the push of the movement, how fast it turns and how fast that changes. It says how strongly each shape is
@@ -10,6 +11,8 @@ there a 60th of a second later, and goes on from its own answer. It is judged by
 Beside it stands the plain rule: the best linear one with the same input."""
 
 import argparse
+import gzip
+import json
 import time
 from pathlib import Path
 import numpy as np
@@ -19,10 +22,19 @@ DT, SHAPES, WIDE = 1 / 60, 48, 192
 HIP = np.array([0, 1.2, 0.05])
 
 
-def pulls(M):
-    """T x 3 x 4: where the rib cage is -> T x 15: what pulls at the flesh in step t, in its own axes"""
+# the bones of train/lower.py, and the middle of the flesh on them: pelvis, spine, thighs
+LOWER = np.array([[0, 0.95, 0], [0, 1.08, 0], [0.09, 0.72, 0], [-0.09, 0.72, 0]])
+
+
+def pulls(M, about=HIP):
+    """T x 3 x 4: where the rib cage is -> T x 15: what pulls at the flesh in step t, in its own axes.
+    T x bones x 3 x 4: the same for each bone, and how each is turned against the first (9 numbers)"""
+    if M.ndim == 4:
+        first = M[:, 0, :, :3]
+        turned = [np.einsum("tba,tbc->tac", first, M[:, j, :, :3]).reshape(-1, 9) - np.eye(3).ravel() for j in range(1, M.shape[1])]
+        return np.concatenate([pulls(M[:, j], LOWER[j]) for j in range(M.shape[1])] + turned, 1).astype(np.float32)
     M = np.concatenate((M[:1], M[:1], M)).astype(float)
-    R, p = M[:, :, :3], M[:, :, :3] @ HIP + M[:, :, 3]
+    R, p = M[:, :, :3], M[:, :, :3] @ about + M[:, :, 3]
     a = (p[2:] - 2 * p[1:-1] + p[:-2]) / DT**2
     g = np.einsum("tba,tb->ta", R[2:], np.array([0, -9.81, 0]) - a)
     W = np.einsum("tba,tbc->tac", R[1:], (R[1:] - R[:-1]) / DT)
@@ -53,15 +65,34 @@ def go(step, Z, F, start, many):
     return torch.stack(out, 1)
 
 
+def page(out, net, clips, kept):
+    """what chest/net.js reads: the shapes, the network, and the movements it never saw, each as the simulation has it as well"""
+    V, big = net["shapes"], float(net["big"])
+    size = np.abs(V).max(1)
+    moves = [(n, c["M"], c["U"] @ (c["S"] @ V.T) / big) for n, c in clips.items() if n in kept]
+    keys = [k for k in net if k not in ("shapes", "big")]
+    head = dict(points=V.shape[1] // 3, shapes=len(V), big=big, about=HIP.tolist(), layers=[[k, *net[k].shape] for k in keys], moves=[dict(name=n, steps=len(z)) for n, _, z in moves])
+    data = json.dumps(head).encode()
+    data += b" " * (-(len(data) + 1) % 4) + b"\n"
+    data += size.astype("<f4").tobytes() + b"".join(net[k].astype("<f4").tobytes() for k in keys)
+    data += b"".join(m[: len(z)].astype("<f4").tobytes() + z.astype("<f4").tobytes() for _, m, z in moves)
+    data += np.round(V / size[:, None] * 32767).astype("<i2").tobytes()
+    out.write_bytes(gzip.compress(data, 9, mtime=0))
+    print(f"{out}: {out.stat().st_size / 1e6:.1f} MB")
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("clips", type=Path), a.add_argument("blocks"), a.add_argument("moves"), a.add_argument("out", type=Path)
+    a.add_argument("clips", type=Path), a.add_argument("moves"), a.add_argument("out", type=Path)
     a.add_argument("--minutes", type=float, default=20)
     a.add_argument("--test", action="store_true")
+    a.add_argument("--page", type=Path)
     a = a.parse_args()
     at = "cuda" if torch.cuda.is_available() else "cpu"
     kept = set(np.load(a.moves)["kept"])
     clips = {p.stem: dict(np.load(p)) for p in sorted(a.clips.glob("*.npz")) if ".part" not in p.name}
+    if a.page:
+        return page(a.page, dict(np.load(a.out)), clips, kept)
     names = [n for n in clips if n not in kept]
     print(f"{len(names)} movements to learn from, {sum(len(clips[n]['U']) for n in names) / 60:.0f} s; {len(clips) - len(names)} kept for the test")
     if a.test or a.out.exists():
@@ -85,7 +116,7 @@ def main():
     A = torch.cat((T[i], T[i] - T[i - 1], G[i + 1]), 1).double()
     L = torch.linalg.solve(A.T @ A + 1e-3 * torch.eye(A.shape[1], device=at, dtype=torch.double), A.T @ (T[i + 1] - T[i]).double()).float()
     plain = lambda z, y, f: z + torch.cat((z, z - y, f), -1) @ L
-    net = Net(SHAPES).to(at)
+    net = Net(SHAPES, G.shape[1]).to(at)
     net.line.weight.data[:] = L.T
     state = a.out.with_suffix(".pt")
     done = 0.0
