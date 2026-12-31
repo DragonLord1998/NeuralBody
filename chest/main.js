@@ -5,10 +5,11 @@ import { readMoves } from './moves.js';
 
 const SAYS = {
   press: ['Glass', 'Alex is moved 6 cm into a pane of glass, waits, and goes back. The flesh has to go sideways.'],
+  arms: ['Arms', 'Two upper arms come in by 7 cm from the sides, wait, and go back.'],
   twist: ['Twist', '20 degrees to each side, then a dead stop. The flesh comes late and swings on.'],
   run: ['Run', '4 cm up and down, 2.7 times a second, as in a run without a bra. The tips travel 20 cm.'],
   hop: ['Hop', 'The same twice a second, about as fast as the breasts swing by themselves.'],
-  lean: ['Lean', '80 degrees forward. In the footage we compare with, the flesh hangs lower.'],
+  lean: ['Lean', '80 degrees forward. In the footage we compare with, the flesh hangs lower still.'],
 };
 const show = await createShow({ name: 'NeuralBody', what: 'The slow simulation' });
 if (show) start().catch((e) => (console.error(e), show.say('Something is missing', e.message)));
@@ -45,7 +46,7 @@ async function start() {
   show.run((dt) => {
     set.time += dt * set.speed;
     if (set.time > set.move.long + 0.4) set.time = 0;
-    trunk.set(film.at(set.move, set.time, set.shapes), set.move.name === 'press' ? 1 : 0);
+    trunk.set(film.at(set.move, set.time, set.shapes), set.move.name === 'press' ? 1 : 0, set.move.arms ? film.arms(set.move, set.time) : null);
     return { things: [trunk], tall: 0.9, middle: [0, 0.03], wide: 0.4, places: [[0, 1.2 + (set.time % 1), 0]] };
   });
   globalThis.demo = { show, set, film, trunk }; // for tests

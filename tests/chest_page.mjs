@@ -8,9 +8,9 @@ await visit('NeuralBody/chest', (process.argv[2] || 'phone,desk').split(','), as
     glass = await page.evaluate(() => demo.film.glass);
   check('the glass holds the flesh back', (await most('press', 2.5)) < glass + 0.001, `${((glass - (await most('press', 2.5))) * 1000).toFixed(1)} mm in front of it`);
   check('without the shapes the body would go through it', (await most('press', 2.5, 0)) > glass + 0.03);
-  const ms = await page.evaluate(() => { const t = performance.now(); for (let i = 0; i < 50; i++) demo.film.at(demo.film.moves[4], i / 20); return (performance.now() - t) / 50; });
+  const ms = await page.evaluate(() => { const t = performance.now(); for (let i = 0; i < 50; i++) demo.film.at(demo.film.moves[5], i / 20); return (performance.now() - t) / 50; });
   check('mixing them is quick', ms < 12, `${ms.toFixed(1)} ms a picture`);
-  for (const [name, text] of [['twist', 'Twist'], ['run', 'Run'], ['hop', 'Hop'], ['lean', 'Lean']]) {
+  for (const [name, text] of [['arms', 'Arms'], ['twist', 'Twist'], ['run', 'Run'], ['hop', 'Hop'], ['lean', 'Lean']]) {
     await page.locator('#deck button', { hasText: new RegExp(`^${text}$`) }).click();
     check(`${text} plays`, await page.waitForFunction((n) => demo.set.move.name === n && demo.set.time > 0.1, name, { timeout: 8000 }).then(() => true, () => false));
   }

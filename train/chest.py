@@ -3,10 +3,11 @@
     pip install pyuipc==1.0.1 pyvista imageio imageio-ffmpeg
     python -m neuralbody solid alex.glb --out alex.blocks --mesh alex.npz
     python train/chest.py rest alex.npz rest.npz             # how the flesh would lie without gravity, 2 minutes on a Tesla T4
-    python train/chest.py move alex.npz rest.npz lean.npz --what lean      # press, twist, run, lean, hop; 1 to 3 minutes each
+    python train/chest.py move alex.npz rest.npz lean.npz --what lean      # press, arms, twist, run, hop, lean; 1 to 3 minutes each
+    python train/chest.py follow alex.npz rest.npz moves.npz clips/        # the movements of train/moves.py, for the network; about 3 hours
     python train/chest.py measure alex.npz rest.npz lean.npz press.npz
     python train/chest.py film alex.npz lean.npz lean.mp4
-    python train/chest.py page alex.npz chest/chest.moves press.npz twist.npz run.npz hop.npz lean.npz     # for the page chest/
+    python train/chest.py page alex.npz chest/chest.moves press.npz arms.npz twist.npz run.npz hop.npz lean.npz     # for the page chest/
 
 Bone, ribs and the edges of the cut go with the movement; all else is free. Flesh is stable neo-Hookean (Poisson 0.49), the skin a thin shell glued to
 the blocks that gets firmer as it stretches, ligaments springs (here they push as well as pull: libuipc has no cables). Skin touches skin and glass
@@ -63,7 +64,7 @@ def trunk(path, low=0.98, high=1.47, arm=0.30):
 class Flesh:
     """rest: where the corners lie while nothing pulls. drive(corners, seconds): where held corners shall be; None: they stand still"""
 
-    def __init__(self, s, rest, dt=DT, drive=None, contact=True, softer=1.0, glass=None, skin=(SKIN, STIFFENS), work="/tmp/chest"):
+    def __init__(self, s, rest, dt=DT, drive=None, contact=True, softer=1.0, glass=None, arms=None, skin=(SKIN, STIFFENS), work="/tmp/chest"):
         from uipc import Engine, Logger, Scene, World, view
         from uipc import constitution as law
         from uipc import geometry as geo
@@ -111,7 +112,7 @@ class Flesh:
         m = geo.tetmesh(rest, T.astype(np.int32))
         geo.label_surface(m), geo.label_triangle_orient(m)
         law.StableNeoHookean().apply_to(m, law.ElasticModuli.lame(1e4, 1e3), 1000.0)
-        shear = s["shear"] / softer
+        shear = s["shear"] / np.where(s["breast"], softer, 1.0)
         put(m.tetrahedra(), "mu", shear)
         put(m.tetrahedra(), "lambda", shear * (1 + 2 * NU / (1 - 2 * NU)))
         v = np.repeat(np.abs(volumes(rest, T)), 4)
@@ -155,6 +156,22 @@ class Flesh:
             put(m.vertices(), "is_fixed", np.ones(625, np.int32))
             other.apply_to(m)
             add("glass", m)
+        for side in (1, -1) if arms else ():  # two upper arms that come in from the sides
+            points, faces = arm(side)
+            m = geo.trimesh(points, faces)
+            geo.label_surface(m)
+            law.NeoHookeanShell().apply_to(m, law.ElasticModuli2D.youngs_poisson(1e6, 0.3), 1000.0, 1e-4)
+            law.SoftPositionConstraint().apply_to(m, 100.0)
+            other.apply_to(m)
+            name = f"arm {side}"
+            add(name, m)
+
+            def come(info, P=points, side=side):
+                v = info.geo_slots()[0].geometry().vertices()
+                view(v.find("is_constrained"))[:] = 1
+                view(v.find("aim_position"))[:] = (P - [side * arms(info.frame() * dt), 0, 0]).reshape(-1, 3, 1)
+
+            go.append(lambda name=name, come=come: scene.animator().insert(scene.objects().find(name)[0], come))
         for f in go:
             f()
         self.world.init(scene)
@@ -197,6 +214,28 @@ def rest(s, softer=1.0, skin=(SKIN, STIFFENS), times=25):
 
 
 # ---- movements ----
+def arm(side, thick=0.045, low=1.08, high=1.36, x=0.232, z=0.16, around=28, rings=26):
+    """a round stick beside a breast, as an upper arm that is held in front of the body -> corners, faces. chest/draw.js draws the same"""
+    a = np.linspace(0, np.pi, 9)
+    up = np.r_[low - thick * np.cos(a[1:5]), np.linspace(low, high, rings)[1:-1], high - thick * np.cos(a[4:-1])]
+    wide = np.r_[thick * np.sin(a[1:5]), np.full(rings - 2, thick), thick * np.sin(a[4:-1])]
+    b = np.arange(around) / around * 2 * np.pi
+    P = np.stack([np.outer(wide, np.cos(b)), np.repeat(up[:, None], around, 1), np.outer(wide, np.sin(b))], 2).reshape(-1, 3)
+    n, i, j = len(up), *(q.ravel() for q in np.meshgrid(np.arange(len(up) - 1), np.arange(around), indexing="ij"))
+    k = (j + 1) % around
+    c = lambda i, j: i * around + j
+    F = np.r_[np.c_[c(i, j), c(i + 1, j), c(i + 1, k)], np.c_[c(i, j), c(i + 1, k), c(i, k)]]
+    q = np.arange(around)
+    F = np.r_[F, np.c_[np.full(around, len(P)), q, (q + 1) % around], np.c_[np.full(around, len(P) + 1), c(n - 1, (q + 1) % around), c(n - 1, q)]]
+    P = np.r_[P, [[0, low - thick, 0], [0, high + thick, 0]]]
+    return P + [side * x, 0, z], F.astype(np.int32)
+
+
+def closes(t):
+    """metres that each arm has come in"""
+    return 0.075 * (ease(t, 0.3, 1.5) - ease(t, 3.0, 4.0))
+
+
 def ease(t, a, b):
     u = np.clip((t - a) / (b - a), 0, 1)
     return u * u * u * (10 - 15 * u + 6 * u * u)
@@ -211,12 +250,14 @@ def pose(what, t):
         return np.array([0, 0.04 * np.sin(2 * many * np.pi * (t - 0.6)) * ease(t, 0.6, 0.8) * (1 - ease(t, 2.4, 2.6) if what == "run" else 1 - ease(t, 2.1, 2.3)), 0]), "y", 0.0
     if what == "twist":  # 20 degrees to and fro, then a dead stop
         return np.zeros(3), "y", np.radians(20) * np.sin(2.4 * np.pi * (t - 0.6)) * ease(t, 0.6, 0.9) * (1 - ease(t, 2.3, 2.45))
+    if what == "arms":  # the body stands still, and the arms squeeze
+        return np.zeros(3), "y", 0.0
     if what == "lean":  # 80 degrees forward, waits, comes up
         return np.zeros(3), "x", np.radians(80) * (ease(t, 0.5, 1.5) - ease(t, 3.0, 4.0))
     raise ValueError(what)
 
 
-LONG = dict(press=5.0, run=4.4, hop=4.0, twist=4.0, lean=5.5)
+LONG = dict(press=5.0, arms=5.0, run=4.4, hop=4.0, twist=4.0, lean=5.5)
 
 
 def turn(axis, angle):
@@ -235,7 +276,7 @@ def glass_of(s):
 
 def move(s, R, what, out, softer=1.0, skin=(SKIN, STIFFENS)):
     drive = lambda P, t: placed(P, what, max(0.0, t - BUILT))
-    f = Flesh(s, R, drive=drive, softer=softer, skin=skin, glass=glass_of(s) if what == "press" else None)
+    f = Flesh(s, R, drive=drive, softer=softer, skin=skin, glass=glass_of(s) if what == "press" else None, arms=(lambda t: closes(max(0.0, t - BUILT))) if what == "arms" else None)
     seen, first, t0 = [], round(BUILT / DT), time.time()
     many = first + round(LONG[what] / DT)
     for i in range(many):
@@ -245,6 +286,40 @@ def move(s, R, what, out, softer=1.0, skin=(SKIN, STIFFENS)):
         if i % 60 == 59:
             print(f"{i + 1} of {many} steps, {time.time() - t0:.0f} s", flush=True)
     np.savez_compressed(out, Q=np.array(seen), what=what, dt=4 * DT)
+
+
+def follow(s, R, moves, folder, skin=(SKIN, STIFFENS)):
+    """All movements of train/moves.py, one file each, to learn from; what is there already is left out, so it can be stopped and started at will.
+    Kept is the skin as seen from the rib cage, 60 times a second, as a sum of shapes that is right to about 0.02 mm."""
+    moves, folder, rim = np.load(moves), Path(folder), np.unique(s["skin"])
+    folder.mkdir(parents=True, exist_ok=True)
+    first = round(BUILT / DT)
+    for name in moves["order"]:
+        if (folder / f"{name}.npz").exists():
+            continue
+        M, seen, t0 = moves[name].astype(float), [], time.time()
+        at = lambda t: M[min(max(round(t / DT) - first, 0), len(M) - 1)]
+        f = Flesh(s, R, drive=lambda P, t: P @ at(t)[:, :3].T + at(t)[:, 3], skin=skin)
+        try:
+            for i in range(1, first + len(M)):  # after step i it is i * DT
+                f.step()
+                if i >= first and (i - first) % 2 == 0:
+                    m = at(i * DT)
+                    seen.append(((f.at(f.skin) - m[:, 3]) @ m[:, :3]).astype(np.float32))
+        except RuntimeError as e:
+            print(f"{name}: {e} after {len(seen) / 60:.1f} s", flush=True)
+        if len(seen) < 60:
+            continue
+        D = (np.array(seen) - s["X"][rim]).reshape(len(seen), -1)
+        e, V = np.linalg.eigh(D @ D.T)
+        U = V[:, ::-1][:, :160]
+        S = U.T @ D
+        off = np.linalg.norm((U @ S - D).reshape(len(D), -1, 3), axis=2)
+        half = folder / f"{name}.part.npz"
+        np.savez(half, U=U.astype(np.float32), S=S.astype(np.float32), M=M[::2][: len(seen)].astype(np.float32))
+        half.rename(folder / f"{name}.npz")
+        print(f"{name}: {len(seen) / 60:.1f} s in {time.time() - t0:.0f} s; kept to {1000 * np.sqrt((off**2).mean()):.3f} mm, {1000 * off.max():.2f} at worst", flush=True)
+        del f
 
 
 # ---- pictures ----
@@ -295,6 +370,8 @@ def page(s, sources, out, shapes=48):
             own.append((q - go - HIP) @ turn(axis, angle) + HIP - X)
             poses.append([round(float(v), 5) for v in (*go, angle * (axis == "x"), angle * (axis == "y"))])
         moves.append(dict(name=what, dt=dt, poses=poses))
+        if what == "arms":
+            moves[-1]["arms"] = [round(float(closes(i * dt + DT)), 5) for i in range(len(own))]
         rows.append(np.array(own).reshape(len(own), -1))
     A = np.concatenate(rows)
     u, l, v = np.linalg.svd(A, full_matrices=False)
@@ -342,11 +419,11 @@ def measure(s, R, sources):
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("do", choices=("rest", "move", "film", "page", "measure"))
+    a.add_argument("do", choices=("rest", "move", "follow", "film", "page", "measure"))
     a.add_argument("blocks")
     a.add_argument("files", nargs="+")
     a.add_argument("--what", choices=tuple(LONG), default="lean")
-    a.add_argument("--softer", type=float, default=1.0, help="flesh so many times softer; needs a rest shape of its own")
+    a.add_argument("--softer", type=float, default=1.0, help="breasts so many times softer; needs a rest shape of its own")
     a.add_argument("--skin", type=float, nargs=2, default=(SKIN, STIFFENS), metavar=("N/m", "STIFFENS"), help="needs a rest shape of its own")
     a = a.parse_args()
     s = trunk(a.blocks)
@@ -354,6 +431,8 @@ if __name__ == "__main__":
         np.savez_compressed(a.files[0], R=rest(s, a.softer, a.skin))
     elif a.do == "move":
         move(s, np.load(a.files[0])["R"], a.what, a.files[1], a.softer, a.skin)
+    elif a.do == "follow":
+        follow(s, np.load(a.files[0])["R"], a.files[1], a.files[2], a.skin)
     elif a.do == "measure":
         measure(s, np.load(a.files[0])["R"], a.files[1:])
     elif a.do == "film":

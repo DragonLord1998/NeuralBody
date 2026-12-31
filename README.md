@@ -8,7 +8,7 @@ What lies under the skin: soft tissue, muscles that bulge, ribs and lungs that b
 
 **[Push Alex with a cube](https://dragonlord1998.github.io/NeuralBody/push/)**: fly a cube into Alex, by finger or mouse. The flesh gives way, and 132 muscles bring Alex back to standing, with steps where they are needed: see [below](#pushed-by-a-cube). **Blocks** shows what Alex is made of inside, cut open wherever you like: see [below](#solid-blocks).
 
-**[The slow simulation of the chest](https://dragonlord1998.github.io/NeuralBody/chest/)**: glass, twist, run, hop and lean, to turn, slow down and stop: see [below](#the-slow-simulation-of-the-chest).
+**[The slow simulation of the chest](https://dragonlord1998.github.io/NeuralBody/chest/)**: glass, arms, twist, run, hop and lean, to turn, slow down and stop: see [below](#the-slow-simulation-of-the-chest).
 
 Give it a rigged character and how it moves. It works out how hard every joint has to turn, which muscles do that, how the skin rises above them, how the soft parts swing, how the body breathes, and where the skin flushes and sweats. Everything comes from formulas and published measurements. It needs no scan and no anatomy model.
 
@@ -44,7 +44,7 @@ body.room["air"] = 8                     # degrees C
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
 - [x] Arms keep clear of the side of the chest while Alex walks and in the movements made for them (NeuralCharacterEngine, NeuralMotion)
 - [x] **A body in solid blocks**, bone, muscle, fat, gland and ligaments, for a slow and exact simulation: see [below](#solid-blocks).
-- [x] **That simulation for the chest**, on a [page of its own](https://dragonlord1998.github.io/NeuralBody/chest/): pressed against glass, twisting, running, hopping and leaning: see [below](#the-slow-simulation-of-the-chest). Alex herself does not move like that yet.
+- [x] **That simulation for the chest**, on a [page of its own](https://dragonlord1998.github.io/NeuralBody/chest/): pressed against glass, squeezed by the arms, twisting, running, hopping and leaning: see [below](#the-slow-simulation-of-the-chest). Alex herself does not move like that yet, but her breasts hang the way they do there.
 - [x] **A body that stands by its muscles**, on a [page of its own](https://dragonlord1998.github.io/NeuralBody/push/): a cube pushes it, it sways, steps or falls: see [below](#pushed-by-a-cube).
 
 Each part works alone:
@@ -67,7 +67,7 @@ In progress:
 - [ ] Push Alex: get up from the floor by muscles alone nearly every time (now 5 of 48 falls within 90 seconds), and stay up under harder shoves
 - [ ] A small network for flesh that is pressed by the own arms, by things and by tight clothes. An exact simulation as its teacher works for one standing body; no training has begun
 
-- [ ] Flesh that behaves as in a slow, exact simulation. The [simulation of the chest](#the-slow-simulation-of-the-chest) is there; next are many more movements, and a small network that learns from them for the page
+- [ ] Flesh that behaves as in a slow, exact simulation. The [simulation of the chest](#the-slow-simulation-of-the-chest) is there, and so are [many movements to learn from](#a-network-that-learns-from-it) and a first network on trial; next it has to reach the page
 
 Next:
 
@@ -98,7 +98,7 @@ Flesh is carried by what somebody wears: a suit or sports underwear holds it bac
 
 `offset` is added to the points of the file before the bones move them. The work is done in a worker of its own, also when the page has another address than this repo. Between two moments the skin is blended, so ask for a time a little more than one moment back. A device that is too slow leaves the muscles out, and if that is not enough, the network too: then it goes on with the springs alone (`flesh.springs`). [When there is time again](#a-whole-moment-on-a-page) both come back. The other options are described at the top of [js/flesh.js](js/flesh.js): bones in another order (`names`), and a limit for bones that jump (`bears`).
 
-The file belongs to one character as it is. It holds a sum of the points, and `createFlesh` says so when the two do not fit; colours, marks and normals may change. After a change to the points it has to be made again. So that nobody is without soft parts meanwhile, the new file can lie beside the old one: `alex.other.flesh` beside `alex.flesh`. A page asks for `alex.flesh` as always, and only if that is for another shape, it takes the other one. That is how it is just now: `alex.flesh` is for the Alex up to 28 December 2026, `alex.other.flesh` for the one after that, with a fuller seat. A server that is busy (429, 5xx) or silent is asked again after 0.5, 1.5 and 4 seconds, for this file and for those of the worker; a file that is not there (404) is said at once. Without a worker, `js/skin.js` does the same step by step, and `js/tissue.js` the soft tissue alone. None of it needs anything installed; the costly loops are WebAssembly, put together in `js/fast.js`.
+The file belongs to one character as it is. It holds a sum of the points, and `createFlesh` says so when the two do not fit; colours, marks and normals may change. After a change to the points it has to be made again. So that nobody is without soft parts meanwhile, the new file can lie beside the old one: `alex.other.flesh` beside `alex.flesh`. A page asks for `alex.flesh` as always, and only if that is for another shape, it takes the other one. That is how it is just now: `alex.flesh` is for the Alex up to 30 December 2026, `alex.other.flesh` for the one after that, whose breasts hang lower. A server that is busy (429, 5xx) or silent is asked again after 0.5, 1.5 and 4 seconds, for this file and for those of the worker; a file that is not there (404) is said at once. Without a worker, `js/skin.js` does the same step by step, and `js/tissue.js` the soft tissue alone. None of it needs anything installed; the costly loops are WebAssembly, put together in `js/fast.js`.
 
 **Muscles** need no call of their own: `offset` holds flesh, breath and muscles together. `js/muscles.js` does what `muscles.py` does, exactly and at every moment: how hard each joint has to turn, how 66 muscles on each side share that, how thick they get, which tendons stand out. Somebody who stands relaxed looks as they were made, whatever leg they stand on; muscles begin to show beyond that. An engine that knows more can say so in `flesh.moment`: `effort` ({role: 0..1}, for a load that cannot be seen in the movement), `rests` (names of the parts that lie on something; without it that is found out), and `helps` (muscles that help to breathe, as `Life.tell()` gives them).
 
@@ -227,9 +227,9 @@ What is simple about them: shoulder blades are missing, face, hands and feet are
 | --- | --- |
 | Blocks, corners, ligament pieces | 250,285, 50,355, 748 |
 | Gaps, blocks turned over | none, none |
-| Skin of the blocks against the skin of Alex | half within 0.2 mm, 95 % within 0.8 mm, 5.5 mm at worst |
-| Weight of all blocks, from what they are made of | 44.0 kg; Alex weighs 44.6 |
-| Bone and ribs, muscle, fat, gland, organs | 7.8, 17.0, 13.2, 1.0, 5.0 kg |
+| Skin of the blocks against the skin of Alex | half within 0.3 mm, 95 % within 1.1 mm, 5.7 mm at worst |
+| Weight of all blocks, from what they are made of | 43.9 kg; Alex weighs 44.5 |
+| Bone and ribs, muscle, fat, gland, organs | 7.7, 17.0, 13.2, 1.0, 5.0 kg |
 | Share of each of the 132 muscles, against the table | half of them within 2 % |
 | A tenth of its own weight sideways on the breast (small movements only) | solved in seconds; it moves by 3.2 mm, its volume by 0.01 %, no block turns over |
 
@@ -237,34 +237,47 @@ What is simple about them: shoulder blades are missing, face, hands and feet are
 
 ### The slow simulation of the chest
 
-[![Alex's trunk with a checked pattern on the skin: pressed against glass, twisting, at the lowest point of a running step, leaning forward](docs/chest.webp)](https://dragonlord1998.github.io/NeuralBody/chest/)
+[![Alex's trunk with a checked pattern on the skin: pressed against glass, squeezed between two arms, in the air of a hop, leaning forward](docs/chest.webp)](https://dragonlord1998.github.io/NeuralBody/chest/)
 
 [train/chest.py](train/chest.py) takes the 120,297 blocks of the trunk, holds bone and ribs, moves them, and lets everything else follow by its own weight and firmness. It is far too slow for a page (a second of movement takes 8 to 14), and exact enough to learn from. It runs on [libuipc](https://github.com/spiriMirror/libuipc) (Apache 2.0) and needs an NVIDIA card; the free Tesla T4 of Google Colab will do.
 
 ```sh
 pip install pyuipc==1.0.1 pyvista imageio imageio-ffmpeg
 python train/chest.py rest alex.npz rest.npz                         # alex.npz: from `python -m neuralbody solid`, see above
-python train/chest.py move alex.npz rest.npz run.npz --what run      # press, twist, run, hop, lean
+python train/chest.py move alex.npz rest.npz run.npz --what run      # press, arms, twist, run, hop, lean
 python train/chest.py measure alex.npz rest.npz run.npz              # the figures below
 ```
 
 - **First the shape without gravity.** The Alex we have already hangs. So the blocks are moved against what gravity does to them, again and again, until they sag into the Alex who stands there.
+- **She hangs as the simulation left her.** Until 30 December 2026 her breasts stood higher than such flesh would. So it was made four times softer, with a weak skin, and allowed to sag: the tips came to rest 6 cm lower. That shape, and only the shape, is the new Alex ([train/reshape.py](train/reshape.py) puts it into every file that holds her); in the movements flesh and skin have their real firmness.
 - **The skin** is a thin shell on the blocks. Breast skin is soft at first (15 to 20 kPa) and gets much firmer somewhere between 10 and 60 % of stretch ([measured on samples](https://pmc.ncbi.nlm.nih.gov/articles/PMC5582008)). Ours begins with 20 kPa. How fast it gets firmer is the one number that was chosen by the result: with skin that stiffens four times more slowly the tips travel 25 cm in the run.
 - **Contact**: skin does not go through skin or glass, and rubs on it.
-- **On the page** the movements are played back, as a mix of 48 shapes that were found in them ([chest/moves.js](chest/moves.js)). The slider shows how few of them would do. Nothing is learned yet, and there is no movement but these five.
+- **On the page** the movements are played back, as a mix of 48 shapes that were found in them ([chest/moves.js](chest/moves.js)). The slider shows how few of them would do. Nothing is learned yet, and there is no movement but these six.
 
 | The chest | Result |
 | --- | --- |
-| Shape without gravity, let sag again, against Alex as she stands | 0.04 mm off, 0.3 mm at worst |
+| Shape without gravity, let sag again, against Alex as she stands | 0.03 mm off, 0.2 mm at worst |
 | Run: 4 cm up and down, 2.7 times a second, no bra | the tips travel 20 cm beside the ribs. Published: [up to 20 cm for a D cup](https://pmc.ncbi.nlm.nih.gov/articles/PMC9237383), [6.7 cm](https://pmc.ncbi.nlm.nih.gov/articles/PMC7365429) for breasts of 0.7 litres on average; Alex has 1.9 a side |
-| Hop: the same twice a second | 13 cm |
-| Stretch of the skin against the shape without gravity (19 of 20 places are below) | standing 15 %, run 44 %. [Measured on 39 women](https://pmc.ncbi.nlm.nih.gov/articles/PMC7365429): standing 31 % (14 to 74), running 46 % (25 to 93) |
-| Pressed 6 cm into glass, and back | the tips are 0.4 mm from where they were a second later |
-| Five movements as 48 shapes | 0.05 mm off, 1.5 mm at worst; 2.1 MB; about 4 ms a picture to mix on one core of a cloud computer |
+| Hop: the same twice a second | 12 cm |
+| Lean: 80 degrees forward | the tips go 26 mm forward and 40 mm towards the head, beside the ribs |
+| Arms: two round sticks of 9 cm come 7 cm in from the sides, and go again | the tips are 0.5 mm from where they were |
+| Stretch of the skin against the shape without gravity (19 of 20 places are below) | standing 14 %, run 42 %. [Measured on 39 women](https://pmc.ncbi.nlm.nih.gov/articles/PMC7365429): standing 31 % (14 to 74), running 46 % (25 to 93) |
+| Pressed 6 cm into glass, and back | the tips are 0.8 mm from where they were a second later |
+| Six movements as 48 shapes | 0.05 mm off, 1.6 mm at worst; 2.1 MB; about 4 ms a picture to mix on one core of a cloud computer |
 
-What is not right yet: leaning forward the flesh hangs less than in the footage we compare with. How soon a swing dies down comes from the way time is cut into steps, not from a measurement. Ligaments push as well as pull. There are no arms that squeeze and no clothes.
+What is not right yet: leaning forward the flesh hangs less than in the footage we compare with. How soon a swing dies down comes from the way time is cut into steps, not from a measurement. Ligaments push as well as pull. The arms are stiff sticks, and there are no clothes.
 
 `node tests/chest_page.mjs` checks the page.
+
+#### A network that learns from it
+
+On trial, not on any page yet. [train/moves.py](train/moves.py) puts together 71 movements, 10 minutes in all: walks, jumps, bending down, lying down and others from NeuralMotion, and made-up ones that mix leaning, turning, bouncing and dead stops. `chest.py follow` simulates them, and [train/learn.py](train/learn.py) teaches a network of 73,000 numbers to go on from one 60th of a second to the next by itself. Nine of the movements it never sees; they are the test. It knows only how the rib cage moves: no glass, no arms, no clothes.
+
+```sh
+PYTHONPATH=../NeuralCharacterEngine python train/moves.py ../NeuralCharacterEngine/examples/alex.glb ../NeuralMotion/motions moves.npz
+python train/chest.py follow alex.npz rest.npz moves.npz clips/      # 3 hours on a Tesla T4; can be stopped and started at will
+python train/learn.py clips/ alex.npz moves.npz chest.net.npz
+```
 
 ## Measured
 

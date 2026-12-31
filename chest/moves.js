@@ -58,5 +58,11 @@ export async function readMoves(at) {
     }
     return now;
   }
-  return { ...head, rest, tri, at: at_ };
+  /** metres that the arms have come in */
+  function arms(move, time) {
+    const f = Math.min(Math.max(time / move.dt, 0), move.arms.length - 1.001),
+      i = Math.floor(f);
+    return move.arms[i] + (move.arms[i + 1] - move.arms[i]) * (f - i);
+  }
+  return { ...head, rest, tri, at: at_, arms };
 }
