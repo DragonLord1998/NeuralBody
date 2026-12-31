@@ -21,7 +21,8 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] Arms keep clear of the side of the chest while Alex walks and in the movements made for them: the movement changed, not the flesh (NeuralCharacterEngine, NeuralMotion)
 - [x] A page where a cube pushes Alex: physics, 132 muscles that keep the balance, steps, falls, a switch that shows the muscles ([page](https://dragonlord1998.github.io/NeuralBody/push/))
 - [x] Alex in 250,000 solid blocks of bone, muscle, fat, gland and organs, with the ligaments of the breasts, ready for a slow simulation; a switch on the page with the cube shows them, cut open
-- [x] A slow simulation of the chest on the solid blocks: glass, twist, run, hop, lean; its skin gets firmer as it stretches ([page](https://dragonlord1998.github.io/NeuralBody/chest/))
+- [x] Alex's breasts hang 6 cm lower, as such flesh does in the slow simulation
+- [x] A slow simulation of the chest on the solid blocks: glass, arms, twist, run, hop, lean; its skin gets firmer as it stretches ([page](https://dragonlord1998.github.io/NeuralBody/chest/))
 
 ## In progress
 
@@ -31,7 +32,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 
 ## Next
 
-- [ ] The slow simulation of the chest: flesh that hangs lower when leaning, arms that squeeze, a strap; then many movements for a small network to learn from
+- [ ] A small network that learns how the chest swings and sags from 10 minutes of the slow simulation (being trained), first beside the simulation, then on Alex; later with glass, arms and a strap
 - [ ] Teach springs and network anew with simulations of the present Alex, and with many ways to strew the points, so that it does not depend on luck. One number of a place (how soft it is further down the limb) must then keep its sign in the mirrored half of the training; so far it is turned round there
 - [ ] The character's own hands press in as well: tried, and not good enough yet. Folded hands lie deeper than flesh can give way, so the movement has to keep them out first
 - [ ] More points in the bust: about 28 mm lie between them now, which is too coarse for the edge of a tight neckline or a seam
