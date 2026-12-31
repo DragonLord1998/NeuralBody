@@ -4,6 +4,7 @@
     python train/learn.py clips/ moves.npz chest.net.npz --minutes 20
     python train/learn.py clips/ moves.npz chest.net.npz --test        only the numbers, on movements it never saw
     python train/learn.py clips/ moves.npz chest.net.npz --page chest/chest.net      for the page chest/, with those movements
+    python train/learn.py clips.lower/ lower.learn.npz lower.net.npz --page chest/lower.net --blocks alex.npz      belly, seat and thighs
 
 The skin is a sum of shapes, found from the clips it may see. The network gets how strongly each shape is there now and one step ago, and what pulls at the
 flesh as seen from the rib cage: gravity less the push of the movement, how fast it turns and how fast that changes. It says how strongly each shape is
@@ -34,10 +35,7 @@ def loads(c):
     f = pulls(c["M"])[: len(c["U"])]
     if "pull" not in c:
         return f
-    names = [str(n) for n in c["names"]]
-    rows = [[n.endswith(q) and any(k in n for k in g.split(",")) for n in names] for g in GROUPS.split("|") for q in ("_l", "_r")]
-    G = np.array(rows, float)
-    return np.c_[f, 2 * c["pull"][: len(f)] @ (G / np.maximum(G.sum(1), 1)[:, None]).T].astype(np.float32)
+    return np.c_[f, grouped(c)[: len(f)]].astype(np.float32)
 
 
 def pulls(M, about=HIP):
@@ -79,17 +77,44 @@ def go(step, Z, F, start, many):
     return torch.stack(out, 1)
 
 
-def page(out, net, clips, kept):
+def grouped(c):
+    """steps x 18: how hard each group of muscles pulls, left and right"""
+    names = [str(n) for n in c["names"]]
+    G = np.array([[n.endswith(q) and any(k in n for k in g.split(",")) for n in names] for g in GROUPS.split("|") for q in ("_l", "_r")], float)
+    return (2 * c["pull"] @ (G / np.maximum(G.sum(1), 1)[:, None]).T).astype(np.float32)
+
+
+def carriers(blocks, moves, parts):
+    """the bones that carry the skin of belly, seat and thighs, in every movement 60 times a second; and which of them the network is told about"""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lower
+
+    s, d = lower.piece(blocks), np.load(moves)
+    use = np.unique(s["bones"][np.unique(s["skin"])])
+    return {n: d[n][::2][:, use] for n in d["kept"]}, np.searchsorted(use, parts).tolist()
+
+
+def page(out, net, clips, kept, blocks=None, source=None):
     """what chest/net.js reads: the shapes, the network, and the movements it never saw, each as the simulation has it as well"""
     V, big = net["shapes"], float(net["big"])
     size = np.abs(V).max(1)
     moves = [(n, c["M"], c["U"] @ (c["S"] @ V.T) / big) for n, c in clips.items() if n in kept]
     keys = [k for k in net if k not in ("shapes", "big")]
-    head = dict(points=V.shape[1] // 3, shapes=len(V), big=big, about=HIP.tolist(), layers=[[k, *net[k].shape] for k in keys], moves=[dict(name=n, steps=len(z)) for n, _, z in moves])
+    more, pulled = {}, {n: np.zeros((len(z), 0)) for n, _, z in moves}
+    about = [HIP.tolist()]
+    if blocks:
+        M, parts = carriers(blocks, source, np.load(source)["parts"])
+        for n, m, z in moves:
+            assert np.abs(M[n][: len(z)][:, parts] - m[: len(z)]).max() < 1e-5
+        moves, pulled, about = [(n, M[n], z) for n, _, z in moves], {n: grouped(clips[n]) for n in pulled}, LOWER.tolist()
+        more = dict(parts=parts, bones=moves[0][1].shape[1], groups=2 * len(GROUPS.split("|")))
+    head = dict(points=V.shape[1] // 3, shapes=len(V), big=big, about=about, layers=[[k, *net[k].shape] for k in keys], moves=[dict(name=n, steps=len(z)) for n, _, z in moves], **more)
     data = json.dumps(head).encode()
     data += b" " * (-(len(data) + 1) % 4) + b"\n"
     data += size.astype("<f4").tobytes() + b"".join(net[k].astype("<f4").tobytes() for k in keys)
-    data += b"".join(m[: len(z)].astype("<f4").tobytes() + z.astype("<f4").tobytes() for _, m, z in moves)
+    data += b"".join(m[: len(z)].astype("<f4").tobytes() + z.astype("<f4").tobytes() + pulled[n][: len(z)].astype("<f4").tobytes() for n, m, z in moves)
     data += np.round(V / size[:, None] * 32767).astype("<i2").tobytes()
     out.write_bytes(gzip.compress(data, 9, mtime=0))
     print(f"{out}: {out.stat().st_size / 1e6:.1f} MB")
@@ -100,13 +125,13 @@ def main():
     a.add_argument("clips", type=Path), a.add_argument("moves"), a.add_argument("out", type=Path)
     a.add_argument("--minutes", type=float, default=20)
     a.add_argument("--test", action="store_true")
-    a.add_argument("--page", type=Path)
+    a.add_argument("--page", type=Path), a.add_argument("--blocks")
     a = a.parse_args()
     at = "cuda" if torch.cuda.is_available() else "cpu"
     kept = set(np.load(a.moves)["kept"])
     clips = {p.stem: dict(np.load(p)) for p in sorted(a.clips.glob("*.npz")) if ".part" not in p.name}
     if a.page:
-        return page(a.page, dict(np.load(a.out)), clips, kept)
+        return page(a.page, dict(np.load(a.out)), clips, kept, a.blocks, a.moves)
     names = [n for n in clips if n not in kept]
     print(f"{len(names)} movements to learn from, {sum(len(clips[n]['U']) for n in names) / 60:.0f} s; {len(clips) - len(names)} kept for the test")
     if a.test or a.out.exists():
@@ -147,7 +172,7 @@ def main():
                 o = torch.tensor([1], device=at)
                 off = [torch.linalg.norm(go(s, Z[n], F[n], o, len(Z[n]) - 2)[0] - Z[n][2:], dim=1) * mm for s in (net, plain)]
             still = torch.linalg.norm(Z[n][2:] - Z[n][:1], dim=1) * mm
-            rows.append([float((q**2).mean().sqrt()) for q in (still, *off)] + [float(off[0].max()), miss[n]])
+            rows.append([float((still**2).mean().sqrt())] + [float(((q**2).mean() + miss[n] ** 2).sqrt()) for q in off] + [float(off[0].max()), miss[n]])  # off: with what the shapes cannot show
             print(f"  {n:14s} {len(Z[n]) / 60:5.1f} s  moves {rows[-1][0]:5.2f}  network off {rows[-1][1]:5.2f} (worst moment {rows[-1][3]:5.2f})  linear rule {rows[-1][2]:7.2f}  the shapes alone {rows[-1][4]:.2f}")
         return np.array(rows)
 

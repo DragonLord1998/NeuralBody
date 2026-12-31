@@ -23,6 +23,25 @@ await visit('NeuralBody/chest', (process.argv[2] || 'phone,desk').split(','), as
     await page.locator('#deck button', { hasText: new RegExp(`^${text}$`) }).click();
     check(`${text} plays`, await page.waitForFunction(() => demo.set.time > 0.1, null, { timeout: 8000 }).then(() => true, () => false));
   }
+  // the networks, on their own through movements they never saw: how far off, against how far the skin moves
+  const off = (which) => page.evaluate((low) => {
+    const net = low ? demo.low.net : demo.net, K = net.shapes, B = 12 * net.many, G = net.groups;
+    let miss = 0, all = 0;
+    for (const m of net.moves) {
+      const f = net.flesh(), bones = (i) => Array.from(m.bones.subarray(B * i, B * i + B));
+      f.begin(bones(0), m.truth.subarray(0, K));
+      for (let i = 1; i < m.steps; i++) {
+        f.step(bones(i), m.pull.subarray(G * i, G * i + G));
+        for (let k = 0; k < K; k++) ((miss += (f.now[k] - m.truth[K * i + k]) ** 2), (all += (m.truth[K * i + k] - m.truth[k]) ** 2));
+      }
+    }
+    return Math.sqrt(miss / all);
+  }, which === 'low');
+  for (const part of ['chest', 'low']) { const e = await off(part); check(`${part}: the network keeps to the simulation`, e < 0.3, `${(100 * e).toFixed(0)} % off`); }
+  await page.locator('#deck button', { hasText: /^Learned$/ }).last().click();
+  await page.locator('#deck button', { hasText: /^Low drawer$/ }).last().click();
+  check('the learned belly, seat and thighs play', await page.waitForFunction(() => demo.low.by === 'net' && demo.low.own.name === 'drawer_low' && demo.set.step > 5, null, { timeout: 8000 }).then(() => true, () => false));
+  await page.locator('#deck button', { hasText: /^Simulated$/ }).last().click();
   await page.locator('#deck button', { hasText: /^Chest$/ }).click();
   await page.locator('#deck button', { hasText: /^Glass$/ }).click();
 }, process.argv[3]);

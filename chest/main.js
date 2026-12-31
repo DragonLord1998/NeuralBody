@@ -22,6 +22,7 @@ const BELOW = {
 };
 // movements that the network never saw; `made`: put together by chance
 const NEW = { walk_brisk: 'Brisk walk', dance_groove: 'Dance', turn_right: 'Turn', pillow_shake: 'Shake a pillow', drawer_low: 'Low drawer', sofa_lie: 'Lie down', made_28: 'Wild 1', made_29: 'Wild 2', made_30: 'Wild 3' };
+const NEW_BELOW = { walk_brisk: 'Brisk walk', dance_groove: 'Dance', turn_right: 'Turn', pillow_shake: 'Shake a pillow', drawer_low: 'Low drawer', made_16: 'Wild 1', made_17: 'Wild 2' };
 const show = await createShow({ name: 'NeuralBody', what: 'The slow simulation' });
 if (show) start().catch((e) => (console.error(e), show.say('Something is missing', e.message)));
 
@@ -31,7 +32,7 @@ async function start() {
   const film = await readMoves(new URL('chest.moves', import.meta.url).href),
     trunk = await createTrunk(stage.device, stage.options, { rest: film.rest, faces: film.tri, glass: film.glass }),
     net = await readNet(new URL('chest.net', import.meta.url).href),
-    chest = net.chest(),
+    chest = net.flesh(),
     mix = new Float32Array(net.shapes),
     // you: what the sliders ask for, and how far the bones have followed: lean, twist, up
     set = { by: 'film', move: film.moves[0], own: null, time: 0, speed: 1, shapes: film.shapes, truth: false, ask: [0, 0, 0], you: [0, 0, 0], fast: [0, 0, 0], left: 0, hop: -1 },
@@ -69,18 +70,53 @@ async function start() {
       const [high, front] = set.low.seat;
       stage.blocks(high ? [[0, high / 2, front - 0.225, 0.6, high, 0.45]] : []);
     },
+    lowBones = (i) => low.own.bones.subarray(12 * low.net.many * i, 12 * low.net.many * (i + 1)),
+    lowBegin = (name) => {
+      low.own = low.net.moves.find((m) => m.name === name);
+      low.flesh.begin(lowBones(0), low.own.truth.subarray(0, low.net.shapes));
+      Object.assign(set, { left: 0, step: 0 });
+      stage.blocks([]);
+    },
+    lowNow = (dt) => {
+      const { net, flesh, own, mix } = low, K = net.shapes, G = net.groups;
+      set.left = Math.min(set.left + dt * set.speed * 60, 6);
+      while (set.left >= 1) {
+        set.left--;
+        if (++set.step >= own.steps) lowBegin(own.name);
+        else flesh.step(lowBones(set.step), own.pull.subarray(G * set.step, G * (set.step + 1)));
+      }
+      const i = set.step, h = Math.max(i - 1, 0), u = set.left, a = lowBones(h), b = lowBones(i);
+      if (low.truth) net.real(own.truth.subarray(K * i, K * i + K), own.truth.subarray(K * h, K * h + K), u, mix);
+      else net.real(flesh.now, flesh.before, u, mix);
+      return low.film.show(net.table, mix, K, a.map((v, k) => v + (b[k] - v) * u), false);
+    },
     lowBox = el('div', { style: 'display: none; gap: 14px' }),
     where = async (part) => {
       if (part === 'low' && !low) {
         show.say('Getting ready', 'The simulated movements are on the way.');
         const film = await readLower(new URL('lower.moves', import.meta.url).href);
-        low = { film, trunk: await createTrunk(stage.device, stage.options, { rest: film.rest, faces: film.tri, legs: true }) };
-        lowBox.append(chips(film.moves.map((m) => [m.name, BELOW[m.name][0]]), film.moves[0].name, lowPick, 'Movement'), lowTells);
+        const net = await readNet(new URL('lower.net', import.meta.url).href);
+        low = { film, net, flesh: net.flesh(), mix: new Float32Array(net.shapes), by: 'film', truth: false, own: net.moves[0], trunk: await createTrunk(stage.device, stage.options, { rest: film.rest, faces: film.tri, legs: true }) };
+        const box = (...all) => el('div', { style: 'display: grid; gap: 14px' }, ...all),
+          filmed = box(chips(film.moves.map((m) => [m.name, BELOW[m.name][0]]), film.moves[0].name, lowPick, 'Movement'), lowTells),
+          learnt = box(
+            chips(net.moves.map((m) => [m.name, NEW_BELOW[m.name] || m.name]), low.own.name, lowBegin, 'Movement'),
+            el('p', { className: 'small', style: 'margin: 0', textContent: 'The network never saw any of these. It is told how pelvis, spine and thighs move and how hard the muscles pull. It knows no chair and no clothes yet.' }),
+            segment([['', 'Network'], ['1', 'Simulation']], '', (v) => (low.truth = !!v), 'Who moves the flesh'),
+          );
+        lowBox.append(segment([['film', 'Simulated'], ['net', 'Learned']], 'film', (by) => {
+          low.by = by;
+          (seen(filmed, by === 'film'), seen(learnt, by !== 'film'));
+          if (by === 'film') lowPick(set.low.name);
+          else lowBegin(low.own.name);
+        }, 'Flesh'), filmed, learnt);
+        seen(learnt, false);
         show.say();
       }
       set.part = part;
       (seen(lowBox, part === 'low'), seen(top, part !== 'low'));
-      if (part === 'low') lowPick((set.low || low.film.moves[0]).name);
+      if (part === 'low' && low.by === 'net') lowBegin(low.own.name);
+      else if (part === 'low') lowPick((set.low || low.film.moves[0]).name);
       else stage.blocks([[0, 0.49, -0.02, 0.24, 0.98, 0.16]]);
       Object.assign(stage.eye, part === 'low' ? { yaw: 2.5, pitch: 0.08, far: 0.8, at: [0, 0.5, 0] } : { yaw: 0.85, pitch: 0.12, far: 0.62, at: [0, 0.76, 0] });
     };
@@ -147,8 +183,9 @@ async function start() {
     if (set.part === 'low' && set.low) {
       set.time += dt * set.speed;
       if (set.time > set.low.long + 0.4) set.time = 0;
-      low.trunk.set(low.film.at(set.low, set.time), 0, null);
-      return { things: [low.trunk], tall: 0.9, middle: [0, set.low.seat.length ? -0.2 : 0], wide: 0.4, places: [[0, 0.8 + (set.time % 1), 0]] };
+      const net = low.by === 'net';
+      low.trunk.set(net ? lowNow(dt) : low.film.at(set.low, set.time), 0, null);
+      return { things: [low.trunk], tall: 0.9, middle: [0, !net && set.low.seat.length ? -0.2 : 0], wide: 0.4, places: [[0, 0.8 + (set.time % 1), 0]] };
     }
     if (set.by === 'net') trunk.set(learnedNow(dt), 0, null);
     else {

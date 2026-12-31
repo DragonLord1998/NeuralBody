@@ -67,7 +67,7 @@ In progress:
 - [ ] Push Alex: get up from the floor by muscles alone nearly every time (now 5 of 48 falls within 90 seconds), and stay up under harder shoves
 - [ ] A small network for flesh that is pressed by the own arms, by things and by tight clothes. An exact simulation as its teacher works for one standing body; no training has begun
 
-- [ ] Flesh that behaves as in a slow, exact simulation. The [simulation of the chest](#the-slow-simulation-of-the-chest) is there, and so are [many movements to learn from](#a-network-that-learns-from-it) and a first network on trial; next it has to reach the page
+- [ ] Flesh that behaves as in a slow, exact simulation. The [simulation of the chest](#the-slow-simulation-of-the-chest) is there, and so are [networks that copy it](#a-network-that-learns-from-it) for chest, belly, seat and thighs; next they have to move the whole Alex on every page
 
 Next:
 
@@ -252,7 +252,7 @@ python train/chest.py measure alex.npz rest.npz run.npz              # the figur
 - **She hangs as the simulation left her.** Until 30 December 2026 her breasts stood higher than such flesh would. So it was made four times softer, with a weak skin, and allowed to sag: the tips came to rest 6 cm lower. That shape, and only the shape, is the new Alex ([train/reshape.py](train/reshape.py) puts it into every file that holds her); in the movements flesh and skin have their real firmness.
 - **The skin** is a thin shell on the blocks. Breast skin is soft at first (15 to 20 kPa) and gets much firmer somewhere between 10 and 60 % of stretch ([measured on samples](https://pmc.ncbi.nlm.nih.gov/articles/PMC5582008)). Ours begins with 20 kPa. How fast it gets firmer is the one number that was chosen by the result: with skin that stiffens four times more slowly the tips travel 25 cm in the run.
 - **Contact**: skin does not go through skin or glass, and rubs on it.
-- **On the page** the movements are played back, as a mix of 48 shapes that were found in them ([chest/moves.js](chest/moves.js)). The slider shows how few of them would do. These six are the simulation itself; what a network makes of it stands [further down](#a-network-that-learns-from-it).
+- **On the page** the movements are played back, as a mix of 48 shapes that were found in them ([chest/moves.js](chest/moves.js)). The slider shows how few of them would do. These six are the simulation itself; what the network makes of it stands [further down](#a-network-that-learns-from-it).
 
 | The chest | Result |
 | --- | --- |
@@ -315,12 +315,30 @@ What is missing: how fast a fibre gets shorter does not change its pull, feather
 
 #### A network that learns from it
 
-On trial: the page has it under "Learned", so far with a network that was trained for 30 seconds on seven clips. On movements it never saw the skin is 3.1 mm off where it moves by 14.4; the best linear rule is 5.8 off. The full training follows. [train/moves.py](train/moves.py) puts together 71 movements, 10 minutes in all: walks, jumps, bending down, lying down and others from NeuralMotion, and made-up ones that mix leaning, turning, bouncing and dead stops. `chest.py follow` simulates them, and [train/learn.py](train/learn.py) teaches a network of 73,000 numbers to go on from one 60th of a second to the next by itself. Nine of the movements it never sees; they are the test. It knows only how the rib cage moves: no glass, no arms, no clothes.
+The page has both under "Learned", with the simulation beside them: one network for the chest, one for belly, seat and thighs. A small network goes on from one 60th of a second to the next by itself. It knows how much of each of 48 shapes is there now and a moment ago, and how the bones under the flesh move; the one for belly, seat and thighs also knows how hard the muscles pull.
+
+Movements that the networks never saw, from the first moment to the last without help, in mm of the skin (rms):
+
+| | Learned from | Numbers | The skin moves | Network off | Best linear rule off | Worst movement |
+| --- | --- | --- | --- | --- | --- | --- |
+| Chest | 62 movements | 73,000 | 11.4 | 0.39 | 3.8 | brisk walk: 0.70 of 15.3 |
+| Belly, seat, thighs | 44 movements | 95,000 | 13.6 | 1.22 | 10.0 | shaking a pillow: 1.70 of 7.3 |
+
+Those are 9 and 7 movements for the test. The figures include what a mix of so few shapes cannot show: 0.13 mm for the chest, 0.80 for belly, seat and thighs, where more shapes would help. A step takes 0.1 to 0.2 ms in JavaScript on one core of a cloud computer; no phone has been timed yet. On the page the chest starts without knowing how fast it was, which costs up to 0.25 mm on average over a movement.
+
+What they cannot do: they know no glass, no arms, no chair and no clothes, and they are as right as the simulation, which has not been held against a scan of a person. The muscle under the breasts is slack in the simulation of the chest. Neither network moves the whole Alex yet.
+
+[train/moves.py](train/moves.py) puts together 71 movements for the chest, 10 minutes in all: walks, jumps, bending down, lying down and others from NeuralMotion, and made-up ones that mix leaning, turning, bouncing and dead stops. Belly, seat and thighs have 51, 6 minutes. `follow` simulates them, and [train/learn.py](train/learn.py) teaches the network, 25 minutes for each on an A100.
 
 ```sh
 PYTHONPATH=../NeuralCharacterEngine python train/moves.py ../NeuralCharacterEngine/examples/alex.glb ../NeuralMotion/motions moves.npz
 python train/chest.py follow alex.npz rest.npz moves.npz clips/      # 3 hours on a Tesla T4; can be stopped and started at will
-python train/learn.py clips/ moves.npz chest.net.npz
+python train/learn.py clips/ moves.npz chest.net.npz --minutes 25
+python train/learn.py clips/ moves.npz chest.net.npz --page chest/chest.net
+
+python train/lower.py follow alex.npz rest.lower.npz lower.learn.npz clips.lower/
+python train/learn.py clips.lower/ lower.learn.npz lower.net.npz --minutes 25
+python train/learn.py clips.lower/ lower.learn.npz lower.net.npz --page chest/lower.net --blocks alex.npz
 ```
 
 ## Measured
