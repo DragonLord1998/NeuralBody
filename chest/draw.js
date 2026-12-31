@@ -3,7 +3,7 @@ import { filled, shader } from '../../NeuralShaders/src/stage.js';
 
 const U = globalThis.GPUBufferUsage;
 const ARM = 6 * 28 * 13; // corners of one
-const code = /* wgsl */ `
+const code = (legs) => /* wgsl */ `
 struct Frame { view: mat4x4f, eye: vec4f, sun: vec4f, colour: vec4f, around: vec4f, glass: vec4f }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> light: mat4x4f;
@@ -11,10 +11,10 @@ struct Out { @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1
 @vertex fn shape(@location(0) at: vec3f, @location(1) away: vec3f, @location(2) rest: vec3f) -> Out { return Out(frame.view * vec4f(at, 1), at, away, rest); }
 @vertex fn dark(@location(0) at: vec3f) -> @builtin(position) vec4f { return light * vec4f(at, 1); }
 @fragment fn seen(i: Out, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-  if (i.rest.y > 1.448 || i.rest.y < 1.004 || abs(i.rest.x) > 0.284) { discard; }   // the edges of the cut are ragged
+  ${legs ? 'if (i.rest.y > 1.13 || i.rest.y < 0.44) { discard; }' : 'if (i.rest.y > 1.448 || i.rest.y < 1.004 || abs(i.rest.x) > 0.284) { discard; }'}   // the edges of the cut are ragged
   var n = normalize(i.away); let to = normalize(frame.eye.xyz - i.at);
   // squares of 15 mm, round the body and up
-  let uv = vec2f(atan2(i.rest.x, i.rest.z + 0.02) * 0.19, i.rest.y) / 0.03; let wide = max(fwidth(uv), vec2f(1e-4));
+  ${legs ? 'let leg = i.rest.y < 0.8; let uv = vec2f(atan2(i.rest.x - select(0.0, sign(i.rest.x) * 0.085, leg), i.rest.z) * select(0.143, 0.0764, leg), i.rest.y) / 0.03;' : 'let uv = vec2f(atan2(i.rest.x, i.rest.z + 0.02) * 0.19, i.rest.y) / 0.03;'} let wide = max(fwidth(uv), vec2f(1e-4));
   let f = (abs(fract(uv) - 0.5) - 0.25) / wide; let s = clamp(f, vec2f(-0.5), vec2f(0.5)) * 2;
   let check = mix(0.5 + 0.5 * s.x * s.y, 0.5, smoothstep(0.4, 0.9, max(wide.x, wide.y)));
   var base = mix(vec3f(0.21, 0.255, 0.29), vec3f(0.60, 0.57, 0.52), check);
@@ -50,8 +50,8 @@ fn stick(v: u32, k: u32) -> array<vec3f, 2> {
   return vec4f(vec3f(0.62, 0.86, 0.86) * a, a);
 }`;
 
-export async function createTrunk(device, { format, depth, samples }, { rest, faces, glass }) {
-  const module = await shader(device, code, 'trunk'),
+export async function createTrunk(device, { format, depth, samples }, { rest, faces, glass = 0, legs = false }) {
+  const module = await shader(device, code(legs), 'trunk'),
     V = GPUShaderStage.VERTEX,
     F = GPUShaderStage.FRAGMENT,
     own = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: V | F, buffer: {} }] }),

@@ -23,6 +23,8 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] Alex in 250,000 solid blocks of bone, muscle, fat, gland and organs, with the ligaments of the breasts, ready for a slow simulation; a switch on the page with the cube shows them, cut open
 - [x] Alex's breasts hang 6 cm lower, as such flesh does in the slow simulation
 - [x] A slow simulation of the chest on the solid blocks: glass, arms, twist, run, hop, lean; its skin gets firmer as it stretches ([page](https://dragonlord1998.github.io/NeuralBody/chest/))
+- [x] The same slow simulation for belly, seat and thighs, with bones that move against each other: walk, jog, jump, squat, sitting down ([page](https://dragonlord1998.github.io/NeuralBody/chest/), "Belly, seat, thighs"); its muscles pull as hard as the movement needs
+- [x] Two small networks that copy the slow simulation 60 times a second: chest 0.4 mm off, belly, seat and thighs 1.2 mm off, on movements they never saw ([page](https://dragonlord1998.github.io/NeuralBody/chest/), "Learned")
 
 ## In progress
 
@@ -32,7 +34,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 
 ## Next
 
-- [ ] A small network that learns how the chest swings and sags from 10 minutes of the slow simulation (being trained), first beside the simulation, then on Alex; later with glass, arms and a strap
+- [ ] The two networks move the flesh of the whole Alex, on every page; later with glass, arms, chairs and a strap
 - [ ] Teach springs and network anew with simulations of the present Alex, and with many ways to strew the points, so that it does not depend on luck. One number of a place (how soft it is further down the limb) must then keep its sign in the mirrored half of the training; so far it is turned round there
 - [ ] The character's own hands press in as well: tried, and not good enough yet. Folded hands lie deeper than flesh can give way, so the movement has to keep them out first
 - [ ] More points in the bust: about 28 mm lie between them now, which is too coarse for the edge of a tight neckline or a seam

@@ -261,6 +261,10 @@ class Muscles:
         less = np.where(
             inside, 0, 2 * r * (np.sqrt(1 - half**2) / half - np.arccos(half))
         )  # the rope lies on the wheel, it does not go to the corner
+        lies = np.where(inside, 0, 1 - free[:, 0])  # how far a real corner of the rope: from here to there it lies on the wheel, whose top is so far within
+        self.touch, self.within = np.zeros(len(P)), np.zeros((len(P), 3))
+        self.touch[i] = lies * r * np.sqrt(1 - half**2) / half
+        self.within[i] = -way * (lies * r * (1 / half - 1))[:, None]
         d = P[self.go + 1] - P[self.go]
         long = np.linalg.norm(d, axis=1)
         d /= np.maximum(long, 1e-9)[:, None]
@@ -279,6 +283,10 @@ class Muscles:
         j = self.way_joint
         each = w @ T.T - np.cross(w, at[j]) @ f.T  # w . (P x f) - w . (joint x f)
         return np.add.reduceat(each * self.moves[j], self.start, axis=1), w
+
+    def at_length(self, long):
+        """so much of its strength a muscle has at a length: far from its best one it is weaker"""
+        return np.exp(-(((long - 1) / 0.55) ** 2)) * np.cos(self.slant)
 
     def short(self, line, tight):
         """how long the meat is: its tendons keep their length, but give a little when pulled"""
@@ -308,7 +316,7 @@ class Muscles:
         L, w = self.lever(turns, places, P, f)
         need = np.einsum("na,na->n", w, torque[self.way_joint])
         long = 1 + (line - self.line) / np.maximum(self.meat_stand, self.fibre)
-        good = np.exp(-(((long - 1) / 0.55) ** 2)) * np.cos(self.slant)  # a muscle far from its best length is weaker
+        good = self.at_length(long)
         A = L * (self.strong * good)
         size = np.maximum(np.abs(A).sum(1) * 0.3, 1.0)
         low = self.across(A, need, size)
