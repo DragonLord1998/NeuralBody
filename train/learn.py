@@ -4,6 +4,7 @@
     python train/learn.py clips/ moves.npz chest.net.npz --minutes 20
     python train/learn.py clips/ moves.npz chest.net.npz --test        only the numbers, on movements it never saw
     python train/learn.py clips/ moves.npz chest.net.npz --page chest/chest.net      for the page chest/, with those movements
+    python train/learn.py clips.both/ moves.npz chest.net.npz --also forces.npz --shapes 80      with what touches the skin (train/forces.py)
     python train/learn.py clips.lower/ lower.learn.npz lower.net.npz --page chest/lower.net --blocks alex.npz      belly, seat and thighs
 
 The skin is a sum of shapes, found from the clips it may see. The network gets how strongly each shape is there now and one step ago, and what pulls at the
@@ -20,6 +21,7 @@ import numpy as np
 import torch
 
 DT, SHAPES, WIDE = 1 / 60, 48, 192
+PUSH = 2.0  # newtons at one place that count as 1
 HIP = np.array([0, 1.2, 0.05])
 
 
@@ -33,6 +35,8 @@ GROUPS = """gluteus maximus|gluteus medius,tensor|vastus,rectus femoris|biceps f
 def loads(c):
     """a clip -> what the network is told in every step: `pulls`, and where there is one how hard each group of muscles pulls, left and right"""
     f = pulls(c["M"])[: len(c["U"])]
+    if "force" in c:  # train/forces.py: what touches the skin
+        return np.c_[f, c["force"][: len(f)].reshape(len(f), -1) / PUSH].astype(np.float32)
     if "pull" not in c:
         return f
     return np.c_[f, grouped(c)[: len(f)]].astype(np.float32)
@@ -124,14 +128,17 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("clips", type=Path), a.add_argument("moves"), a.add_argument("out", type=Path)
     a.add_argument("--minutes", type=float, default=20)
-    a.add_argument("--test", action="store_true")
+    a.add_argument("--test", action="store_true"), a.add_argument("--shapes", type=int, default=SHAPES), a.add_argument("--also", help="more movements kept for the test: forces.npz")
     a.add_argument("--page", type=Path), a.add_argument("--blocks")
     a = a.parse_args()
     at = "cuda" if torch.cuda.is_available() else "cpu"
-    kept = set(np.load(a.moves)["kept"])
+    kept = set(np.load(a.moves)["kept"]) | (set(np.load(a.also)["kept"]) if a.also else set())
     clips = {p.stem: dict(np.load(p)) for p in sorted(a.clips.glob("*.npz")) if ".part" not in p.name}
     if a.page:
         return page(a.page, dict(np.load(a.out)), clips, kept, a.blocks, a.moves)
+    touched = {c["force"].shape[1:] for c in clips.values() if "force" in c}
+    for c in clips.values() if touched else ():  # nothing touches the skin in the others
+        c.setdefault("force", np.zeros((len(c["U"]), *next(iter(touched))), np.float32))
     names = [n for n in clips if n not in kept]
     print(f"{len(names)} movements to learn from, {sum(len(clips[n]['U']) for n in names) / 60:.0f} s; {len(clips) - len(names)} kept for the test")
     if a.test or a.out.exists():
@@ -140,7 +147,7 @@ def main():
     else:  # the shapes: the largest ones of all clips together
         S = np.concatenate([np.linalg.norm(clips[n]["U"], axis=0)[:, None] * clips[n]["S"] for n in names])
         e, Q = np.linalg.eigh(S @ S.T)
-        V = (Q[:, ::-1][:, :SHAPES].T @ S) / np.sqrt(e[::-1][:SHAPES])[:, None]
+        V = (Q[:, ::-1][:, : a.shapes].T @ S) / np.sqrt(e[::-1][: a.shapes])[:, None]
         # first a movement's own numbers
         big = np.concatenate([c["U"] @ (c["S"] @ V.T) for c in (clips[n] for n in names)]).std(0)[0]
     many = V.shape[1] // 3
@@ -155,7 +162,7 @@ def main():
     A = torch.cat((T[i], T[i] - T[i - 1], G[i + 1]), 1).double()
     L = torch.linalg.solve(A.T @ A + 1e-3 * torch.eye(A.shape[1], device=at, dtype=torch.double), A.T @ (T[i + 1] - T[i]).double()).float()
     plain = lambda z, y, f: z + torch.cat((z, z - y, f), -1) @ L
-    net = Net(SHAPES, G.shape[1]).to(at)
+    net = Net(len(V), G.shape[1]).to(at)
     net.line.weight.data[:] = L.T
     state = a.out.with_suffix(".pt")
     done = 0.0
@@ -188,7 +195,7 @@ def main():
             if long != was:
                 s, was = starts(long), long
             i = s[torch.randint(len(s), (512,), device=at)]
-            noise = 0.01 * torch.randn(2, len(i), SHAPES, device=at)  # its own small mistakes must die out
+            noise = 0.01 * torch.randn(2, len(i), len(V), device=at)  # its own small mistakes must die out
             z, y, off = T[i] + noise[0], T[i - 1] + noise[1], 0.0
             for k in range(1, long + 1):
                 z, y = net(z, y, G[i + k]), z
