@@ -21,6 +21,15 @@ await visit('NeuralBody', (process.argv[2] || 'phone,desk').split(','), async (p
   await slide('Muscles', 0);
   await page.waitForTimeout(500);
   check('softness and muscles arrive', await page.evaluate(() => demo.who.flesh.softness === 2 && !demo.who.flesh.muscles));
+  await press('Dance from a video');
+  await page.waitForFunction(() => demo.now.m.name === 'dance_video', null, { timeout: 20000 });
+  const hips = () => page.evaluate(() => demo.now.m.at(10).hips.join());
+  const alex = await hips();
+  await press('Sam');
+  await page.waitForFunction(() => demo.who.rig.tall < 0.95, null, { timeout: 30000 });
+  check('Alex and Sam dance as in the video, each as made for them', (await page.evaluate(() => demo.now.m.name)) === 'dance_video' && (await hips()) !== alex);
+  await press('Alex');
+  await page.waitForFunction(() => demo.who.rig.tall > 0.95, null, { timeout: 30000 });
   await press('Stiff');
   await page.waitForTimeout(400);
   const off = await page.evaluate(() => demo.who.shown);

@@ -35,6 +35,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 
 ## Next
 
+- [ ] The two networks taught with quick spins and with thighs turned in and out: on a real dance they are 1.0 mm (chest) and 3.2 mm (belly, seat, thighs) off, about 2.5 times as much as on the other movements
 - [ ] The two networks for Sam too; and taught with glass, arms, chairs and a strap
 - [ ] Teach springs and network anew with simulations of the present Alex, and with many ways to strew the points, so that it does not depend on luck. One number of a place (how soft it is further down the limb) must then keep its sign in the mirrored half of the training; so far it is turned round there
 - [ ] The character's own hands press in as well: tried, and not good enough yet. Folded hands lie deeper than flesh can give way, so the movement has to keep them out first

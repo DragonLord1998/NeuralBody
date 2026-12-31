@@ -327,6 +327,15 @@ Movements that the networks never saw, from the first moment to the last without
 
 Those are 9 and 7 movements for the test. The figures include what a mix of so few shapes cannot show: 0.13 mm for the chest, 0.80 for belly, seat and thighs, where more shapes would help. A step takes 0.1 to 0.2 ms in JavaScript on one core of a cloud computer; no phone has been timed yet. On the page the chest starts without knowing how fast it was, which costs up to 0.25 mm on average over a movement.
 
+**The last test: a real dancer.** 30 seconds of dancing were [captured from a video](https://github.com/DragonLord1998/NeuralMotion/blob/main/docs/capture.md) and fitted to Alex. The slow simulation did them as well, only to compare; the networks were not taught with them. On their own from the first step to the last, in mm of the skin (rms):
+
+| | The skin moves | Network off | Worst moment | The shapes alone |
+| --- | --- | --- | --- | --- |
+| Chest | 7.3 | 0.96 | 7.0, 9.3 s in | 0.10 |
+| Belly, seat, thighs | 8.2 | 3.24 | 8.8, 12.7 s in | 1.46 |
+
+That is about 2.5 times as far off as on the movements above. The chest is 0.24 mm off in the middle moment and goes wrong in two quick spins, for a second each: the dancer turns at up to 8.9 radians a second, and it was taught with 4.6 at most. After the first it finds back by itself; the dance ends in the second. Belly, seat and thighs are 2.5 mm off in the middle moment, and that all through the dance. In 71 % of its steps at least one input lies outside what the network was taught, most often how far a thigh is turned in or out (the one leg in 47 %, the other in 35 % of the steps). That is the likely cause, not a proven one. "Dance from a video" is in the demo, and on the page of the slow simulation under "Learned", with the simulation beside it.
+
 What they cannot do: they know no glass, no arms, no chair and no clothes, and they are as right as the simulation, which has not been held against a scan of a person. The muscle under the breasts is slack in the simulation of the chest.
 
 [train/moves.py](train/moves.py) puts together 71 movements for the chest, 10 minutes in all: walks, jumps, bending down, lying down and others from NeuralMotion, and made-up ones that mix leaning, turning, bouncing and dead stops. Belly, seat and thighs have 51, 6 minutes. `follow` simulates them, and [train/learn.py](train/learn.py) teaches the network, 25 minutes for each on an A100.

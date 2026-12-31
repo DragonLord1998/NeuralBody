@@ -13,8 +13,10 @@ const MOVES = [
   ['jumping_jack', 'Jumping jacks', 0.85],
   ['squat', 'Squats', 0.6],
   ['dance_groove', 'Dance', 0.45],
+  ['dance_video', 'Dance from a video', 0.7],
   ['stretch', 'Stretch', 0.1],
 ]; // and how hard each works, 0 to 1
+const CAPTURED = ['dance_video']; // from a person in a video, fitted to each body
 const FIRST = 'walk',
   EVERY = 1 / 30, // seconds from one moment of the flesh to the next
   BLEND = 0.45;
@@ -29,6 +31,7 @@ async function start() {
     people = new Map(),
     set = { soft: 1, muscles: 1, on: true };
   let who = null, // { rig, mesh, drawing, flesh }
+    whose = 'alex',
     now = null, // { m, t, at }
     from = null,
     u = 1,
@@ -38,12 +41,13 @@ async function start() {
     asked = 0;
 
   const movement = async (name) => {
-    if (!files.has(name)) {
-      const r = await fetch(new URL(`../../NeuralMotion/motions/${name}.motion.json`, import.meta.url));
+    const file = CAPTURED.includes(name) ? `captured/${name}${whose === 'alex' ? '.alex' : ''}` : `motions/${name}`;
+    if (!files.has(file)) {
+      const r = await fetch(new URL(`../../NeuralMotion/${file}.motion.json`, import.meta.url));
       if (!r.ok) throw Error(`${name} could not be loaded. It lies in NeuralMotion, which has to stand beside this folder.`);
-      files.set(name, readMovement(await r.json()));
+      files.set(file, readMovement(await r.json()));
     }
-    return files.get(name);
+    return files.get(file);
   };
   const person = async (name) => {
     if (!people.has(name)) {
@@ -53,6 +57,12 @@ async function start() {
       flesh.furnish([], { floor: 0 });
       people.set(name, { rig: new Rig(mesh), mesh, drawing, flesh });
     }
+    whose = name;
+    if (now && CAPTURED.includes(now.m.name)) {
+      const m = await movement(now.m.name);
+      if (whose === name && m.name === now.m.name) now = { ...now, m };
+    }
+    if (whose !== name) return;
     who = people.get(name);
     Object.assign(who.flesh, { softness: set.soft, muscles: set.muscles });
     moments.clear();
