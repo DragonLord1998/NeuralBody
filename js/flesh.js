@@ -42,7 +42,7 @@
 // arms        in a moment: true when the own arms are felt, too, from the shoulder to the fingertips. Leave it out while somebody else moves them, as a
 //             visitor who leads the character by the hand: flesh gives way to the own body and to things, never to whoever looks on
 // wears       flesh.wears(pressure): how hard clothes press on every point of the character, N/m2, as `wardrobe.presses()` of NeuralCloth gives it, some
-//             times a second; null: they are off. Flesh that a network moves is pressed flat by what is tight, and hangs free under what is loose
+//             times a second; null: they are off. flesh.felt says where that moves the flesh, for `wardrobe.gives`. Flesh that a network moves is pressed flat by what is tight, and hangs free under what is loose
 // press       flesh.press({ at, size, kpa }): something presses there from now on, until it is called with kpa: 0. The skin pales, and stays
 //             where it is: a finger on the picture moves no flesh. at: number of a point
 //
@@ -118,6 +118,7 @@ class Flesh {
     this.#softness = softness;
     this.names = null; // of the bones, as the file has them
     this.#muscles = muscles;
+    this.felt = null; // for every point, 0 to 1, how much of what clothes press with moves the flesh there; null: nowhere
     this.springs = springs; // true: without the network, asked for or because the device is too slow for it
     this.ms = 0; // what the last moment took in the worker
   }
@@ -150,6 +151,7 @@ class Flesh {
     this.#busy = false;
     this.ms = m.ms;
     this.springs = m.springs;
+    if (m.felt !== undefined) this.felt = m.felt;
     this.#muscles = m.muscles;
     if (m.values) this.#values = { ...this.#values, ...m.values };
     if (m.run === this.#run) this.#skins.push(m);

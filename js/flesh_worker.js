@@ -59,6 +59,8 @@ const leaves = () => ['muscles', 'network'].filter((k) => wanted[k]);
 // true: as in life; a number: so many times as far, up to twice
 const rises = (muscles) => (muscles === true ? 1 : Math.min(Math.max(Number(muscles) || 0, 0), 2));
 
+let told = false; // whether the page knows where clothes move the flesh
+
 function share() {
   skin.flexes = Boolean(wanted.muscles) && pace.has('muscles');
   skin.strong = rises(wanted.muscles);
@@ -101,9 +103,13 @@ function moment(m) {
   const values = looks(m, pose, dt);
   const ms = performance.now() - began;
   last = m.time;
+  // where clothes move the flesh: said once, and again when the networks come or go
+  const feels = Boolean(tissue.learned?.feels && tissue.learned.wanted && skin.contact);
+  const felt = feels === told ? undefined : feels ? tissue.learned.felt(skin.d.one) : null;
+  told = feels;
   const back = [offset, normals, ...Object.values(values || {})].map((v) => v.buffer).filter(Boolean); // `drips` is a plain list
   postMessage(
-    { t: 'skin', run, time: m.time, offset, normals, tense, values, ms, springs: !tissue.network, muscles: skin.flexes && wanted.muscles },
+    { t: 'skin', run, time: m.time, offset, normals, tense, values, felt, ms, springs: !tissue.network, muscles: skin.flexes && wanted.muscles },
     back,
   );
   if (pace.took(ms)) share();

@@ -111,6 +111,11 @@ class Learned {
     }
   }
 
+  /** one: which point of the closed skin each point of a mesh is -> how much of each point, 0 to 1, gives way to forces by itself */
+  felt(one) {
+    return Float32Array.from(one, (o) => (this.feels && this.place[o] >= 0 ? this.feels.share[this.place[o]] : 0));
+  }
+
   /** forces: newtons, three for each point of the closed skin; null: nothing is worn */
   wears(forces) {
     if (!this.feels) return;
