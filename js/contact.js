@@ -1,4 +1,4 @@
-// What soft parts touch: the own arms, something that is carried, furniture, floor and walls. Where one of them would go into the skin, the flesh
+// What soft parts touch: the own arms and hands, something that is carried, furniture, floor and walls. Where one of them would go into the skin, the flesh
 // gives way in front of it and moves aside: what is pressed in at one place rises round it, so that it takes as much room as before. When nothing
 // presses any more it comes back within half a second, without swinging. How it hangs and swings (tissue.js) goes on underneath and knows nothing of it.
 //
@@ -10,7 +10,8 @@
 //   contact.turns(sum);                                // and which way it looks now
 //
 // It works at the points of the soft layer, 20 mm apart, for any body: how deep flesh is, how soft, and which way is out stand in the file. A pointer or a
-// finger of whoever looks on is none of these things and moves nothing here. Neither do the hands: only the arms down to the wrist are looked at.
+// finger of whoever looks on is none of these things and moves nothing here. Where a network knows what a force does (learned.js), it is told how hard things
+// press, and the whole breast goes out of the way, not only the place that is touched.
 
 const BACK = 0.13; // seconds in which two thirds of a dent are gone
 const GIVES = 0.5; // so much of its depth flesh can be pressed in at most,
@@ -46,6 +47,10 @@ const ARMS = [
 ];
 // How arms hang while somebody stands relaxed, in radians: away from the body, ahead, and how far the elbow is bent. What touches then has always done
 // so, and nobody shall look another way for it
+const PALM = 3; // bars side by side that make a palm; each piece of a finger is one
+const ROLLS = [-Math.PI / 2, 0, Math.PI / 2]; // how the hand at a hanging arm can be turned
+const HAND = 0.25; // metres: no part of a hand is farther from the middle of its palm
+const FIRM = 5e4; // newtons a cubic metre: how hard a dent presses on what lies below it. 2 cm under a palm are about 8 N
 const HANGS = [0.12, 0.2, 0.3].flatMap((out) => [-0.08, 0.08].flatMap((ahead) => [0.1, 0.25].map((bent) => [out, ahead, bent])));
 const ROOMY = 0.005; // metres on top, as no two people let them hang alike
 
@@ -172,6 +177,7 @@ export class Contact {
   limbs(points) {
     const { d, n, first } = this;
     this.arms = [];
+    this.hands = [];
     if (!d.rides) return;
     const out = Float64Array.from({ length: 3 * n }, (_, k) => d.frame[9 * Math.floor(k / 3) + 3 * (k % 3) + 2]);
     // ways as the chest has them, left, up and ahead, in the axes of the file
@@ -242,7 +248,67 @@ export class Contact {
         }
       }
       for (const arm of pair) Object.assign(arm, { spared, own });
+      this.hands.push(this.fingers(points, side, own, out, (hung) => {
+        for (const [aside, ahead, bent] of HANGS) {
+          const [v, u] = [hangs(aside, ahead), hangs(aside, ahead + bent)];
+          const elbow = along([...shoulder], v, upper.long);
+          const [from, was] = [joint(d.about.parts.indexOf(`forearm_${side}`)), fore.b.map((q, k) => (q - fore.a[k]) / Math.hypot(...fore.b.map((w, p) => w - fore.a[p])))];
+          for (const roll of ROLLS) {
+            const t = times(turned(...swings(was, u)), turned(was, roll));
+            hung((x) => [0, 1, 2].map((r) => elbow[r] + t[3 * r] * (x[0] - from[0]) + t[3 * r + 1] * (x[1] - from[1]) + t[3 * r + 2] * (x[2] - from[2])));
+          }
+        }
+      }));
     }
+  }
+
+  // a hand as round bars: as long and as thick as the skin that goes with each of its bones
+  fingers(points, side, own, out, hangs) {
+    const { d, n, first } = this;
+    const { bones } = d.about;
+    const palm = d.part_bone[d.about.parts.indexOf(`hand_${side}`)];
+    const bars = [];
+    bones.forEach((name, bone) => {
+      if (bone !== palm && !name.startsWith(`${bones[palm]}_`)) return;
+      const all = [];
+      d.rides.forEach((r, o) => r === bone && first[o] >= 0 && all.push(points.subarray(3 * first[o], 3 * first[o] + 3)));
+      if (all.length < 12) return;
+      const middle = [0, 1, 2].map((q) => all.reduce((s, x) => s + x[q] / all.length, 0));
+      const [long, wide, thin] = axes(all, middle);
+      const at = (x, v) => (x[0] - middle[0]) * v[0] + (x[1] - middle[1]) * v[1] + (x[2] - middle[2]) * v[2];
+      const span = (list, v, part) => { const s = list.map((x) => at(x, v)).sort((a, b) => a - b); return [part, 1 - part].map((p) => s[Math.round(p * (s.length - 1))]); }; // prettier-ignore
+      const [left, right] = span(all, wide, 0.03);
+      const many = bone === palm ? PALM : 1;
+      for (let k = 0; k < many; k++) {
+        const [lo, hi] = [k, k + 1].map((v) => left + ((right - left) * v) / many);
+        const some = many > 1 ? all.filter((x) => at(x, wide) >= lo && at(x, wide) <= hi) : all;
+        if (some.length < 6) continue;
+        const [[a, b], [under, over]] = [span(some, long, 0.03), span(some, thin, 0.05)];
+        const r = Math.max(0.005, (over - under) / 2);
+        const place = (t) => middle.map((v, q) => v + t * long[q] + ((lo + hi) / 2) * wide[q] + ((under + over) / 2) * thin[q]);
+        const inset = Math.min(r, (b - a) / 2 - 1e-3); // its ends are round
+        bars.push({ bone, a: place(a + inset), b: place(b - inset), ra: r, rb: r, own });
+      }
+    });
+    // no gap at a joint of a finger
+    for (const b of bars) {
+      const name = bones[b.bone];
+      const next = bars.find((o) => bones[o.bone] === name.replace(/\d$/, (v) => +v + 1));
+      if (next && next !== b) b.b = next.a.slice();
+    }
+    const spared = new Float32Array(n);
+    const { x } = d;
+    hangs((to) => {
+      for (const { a, b, ra } of bars) {
+        const thick = bar(to(a), to(b), ra + ROOMY, ra + ROOMY);
+        for (let i = 0; i < n; i++) {
+          if (own[i] || !(x[3 * i] > thick.low[0] && x[3 * i] < thick.high[0] && x[3 * i + 1] > thick.low[1] && x[3 * i + 1] < thick.high[1] && x[3 * i + 2] > thick.low[2] && x[3 * i + 2] < thick.high[2])) continue;
+          spared[i] = Math.max(spared[i], inside(thick, i, x[3 * i], x[3 * i + 1], x[3 * i + 2], out[3 * i], out[3 * i + 1], out[3 * i + 2], this.way));
+        }
+      }
+    });
+    for (const b of bars) b.spared = spared;
+    return { bone: palm, middle: bars.length ? bars[0].a : [0, 0, 0], bars };
   }
 
   clear() {
@@ -270,7 +336,7 @@ export class Contact {
     this.things = [];
     if (!this.feels) return null;
     this.moved = this.places(tissue);
-    const things = (this.things = this.near(bones, arms ? this.arms : [], holds || []));
+    const things = (this.things = this.near(bones, arms ? this.touching(bones) : [], holds || []));
     this.follow = 1 - Math.exp(-dt / CALM - this.moved / NEARLY);
     this.now.fill(0);
     if (things.length && (this.press(things, false) || this.some)) {
@@ -279,6 +345,7 @@ export class Contact {
       for (let i = 0; i < this.n; i++) this.cut += this.lost[i];
     }
     if (!this.some) return null;
+    if (things.length && tissue.learned?.feels) this.pushes(tissue.learned, bones);
     const { w, shown, follow } = this;
     const most = this.moved + CREEPS;
     for (let k = 0; k < w.length; k += 3) {
@@ -540,6 +607,30 @@ export class Contact {
     return moved;
   }
 
+  // the arms, and those hands that are near soft parts at all
+  touching(bones) {
+    const all = [...this.arms];
+    for (const { bone, middle, bars } of this.hands) {
+      const x = moved(bones, 12 * bone, middle);
+      if (x.every((v, p) => v > this.low[p] - HAND && v < this.high[p] + HAND)) all.push(...bars);
+    }
+    return all;
+  }
+
+  // a dent presses on what lies below it: so hard, at every point that something is in. Whoever knows what a force does moves the flesh by it
+  pushes(learned, bones) {
+    const { d, n, w, now, room, axes: A, above } = this;
+    const m = 12 * d.part_bone[d.about.parts.indexOf('chest')];
+    for (let i = 0, k = 0, a = 0; i < n; i++, k += 3, a += 9) {
+      if (!now[i] || !(room[k + 2] > 0) || !(w[k + 2] < 0)) continue;
+      const much = FIRM * room[k + 2];
+      const x = much * (A[a] * w[k] + A[a + 1] * w[k + 1] + A[a + 2] * w[k + 2]);
+      const y = much * (A[a + 3] * w[k] + A[a + 4] * w[k + 1] + A[a + 5] * w[k + 2]);
+      const z = much * (A[a + 6] * w[k] + A[a + 7] * w[k + 1] + A[a + 8] * w[k + 2]);
+      learned.touched(d.one[above[i]], bones[m] * x + bones[m + 4] * y + bones[m + 8] * z, bones[m + 1] * x + bones[m + 5] * y + bones[m + 9] * z, bones[m + 2] * x + bones[m + 6] * y + bones[m + 10] * z);
+    }
+  }
+
   // what is close enough to touch, each with the points it can reach
   near(bones, arms, holds) {
     const { floor, boxes, lists } = this;
@@ -777,6 +868,41 @@ function box(at, turn, half) {
 /** do two boxes that stand straight in the room have a place in common */
 const meet = (a, b) =>
   a.low[0] < b.high[0] && a.high[0] > b.low[0] && a.low[1] < b.high[1] && a.high[1] > b.low[1] && a.low[2] < b.high[2] && a.high[2] > b.low[2];
+
+/** the way in which some places lie longest, the one across, and the thinnest */
+function axes(all, middle) {
+  const C = [0, 1, 2].map((p) => [0, 1, 2].map((q) => all.reduce((s, x) => s + (x[p] - middle[p]) * (x[q] - middle[q]), 0)));
+  const unit = (v) => v.map((q) => q / (Math.hypot(...v) || 1));
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const most = (from, but) => {
+    let v = from;
+    for (let k = 0; k < 60; k++) {
+      v = C.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
+      if (but) { const s = v[0] * but[0] + v[1] * but[1] + v[2] * but[2]; v = v.map((q, p) => q - s * but[p]); } // prettier-ignore
+      v = unit(v);
+    }
+    return v;
+  };
+  const long = most([1, 0.1, 0.2]);
+  const wide = most(unit(cross(long, [0.1, 1, 0.1])), long);
+  return [long, wide, cross(long, wide)];
+}
+
+/** nine numbers that turn round an axis */
+function turned([x, y, z], by) {
+  const [c, s] = [Math.cos(by), Math.sin(by)];
+  const r = 1 - c;
+  return [c + x * x * r, x * y * r - z * s, x * z * r + y * s, y * x * r + z * s, c + y * y * r, y * z * r - x * s, z * x * r - y * s, z * y * r + x * s, c + z * z * r];
+}
+
+/** the axis and the angle from one way to another */
+function swings(a, b) {
+  const v = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const s = Math.hypot(...v);
+  return [s > 1e-9 ? v.map((q) => q / s) : [0, 1, 0], Math.atan2(s, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])];
+}
+
+const times = (a, b) => Array.from({ length: 9 }, (_, k) => [0, 1, 2].reduce((s, j) => s + a[3 * Math.floor(k / 3) + j] * b[3 * j + (k % 3)], 0));
 
 /** a place, moved by three rows of four that begin at `from` */
 const moved = (m, from, x) => [0, 4, 8].map((r) => m[from + r] * x[0] + m[from + r + 1] * x[1] + m[from + r + 2] * x[2] + m[from + r + 3]);

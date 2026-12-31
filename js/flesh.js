@@ -39,8 +39,10 @@
 // furnish     flesh.furnish(rows, { floor: 0 }): what stands in the room, once and whenever it changes: rows of x, y, z of the middle, width, height,
 //             depth, turn, as `home.surfaces` of NeuralHome gives them, and how high the floor is. Flesh is pressed flat where somebody sits, lies or
 //             leans on it, and takes as much room as before; see contact.js. Until it is called, nothing in the room is felt
-// arms        in a moment: true when the own arms are felt, too, from the shoulder to the wrist. Leave it out while somebody else moves them, as a
+// arms        in a moment: true when the own arms are felt, too, from the shoulder to the fingertips. Leave it out while somebody else moves them, as a
 //             visitor who leads the character by the hand: flesh gives way to the own body and to things, never to whoever looks on
+// wears       flesh.wears(pressure): how hard clothes press on every point of the character, N/m2, as `wardrobe.presses()` of NeuralCloth gives it, some
+//             times a second; null: they are off. Flesh that a network moves is pressed flat by what is tight, and hangs free under what is loose
 // press       flesh.press({ at, size, kpa }): something presses there from now on, until it is called with kpa: 0. The skin pales, and stays
 //             where it is: a finger on the picture moves no flesh. at: number of a point
 //
@@ -191,6 +193,10 @@ class Flesh {
 
   press({ at, size, kpa }) {
     this.#worker.postMessage({ t: 'press', at, size, kpa });
+  }
+
+  wears(pressure) {
+    this.#worker.postMessage({ t: 'wear', pressure: pressure && Float32Array.from(pressure) });
   }
 
   furnish(rows, { floor = null } = {}) {

@@ -18,6 +18,7 @@ from scipy.spatial import cKDTree
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import chest  # noqa: E402
+import forces  # noqa: E402
 import learn  # noqa: E402
 import lower  # noqa: E402
 
@@ -110,6 +111,7 @@ def main():
         if (off < FAR).sum() < 0.8 * inside:
             raise SystemExit(f"{name}: the simulated skin is not that of this character: {(off < FAR).sum()} of {inside} points near it lie on it")
         net, clips = dict(np.load(net)), [dict(np.load(p)) for p in sorted(Path(clips).glob("*.npz"))]
+        learn.feels(clips)
         V, big = net.pop("shapes"), float(net.pop("big"))
         Z = [c["U"] @ (c["S"] @ V.T) / big for c in clips]
         told = np.concatenate([learn.loads(c) for c in clips])
@@ -117,7 +119,8 @@ def main():
         S = (S[:, at] * by[None, :, :, None]).sum(2)
         z = np.concatenate(Z)
         swings = np.sqrt(sum((np.tensordot(z[k::97], S, 1) ** 2).sum(2).mean(0) for k in (0, 31)) / 2)
-        pieces.append(dict(name=name, net=net, S=S, near=1 - ramp(off, NEAR, FAR), swings=swings * (off < FAR), z=z, told=told, clips=clips))
+        touched = next((forces.places(s) for c in clips if "force" in c), None) if name == "chest" else None  # where the network feels what touches the skin
+        pieces.append(dict(name=name, places=[] if touched is None else touched[1].round(5).tolist(), net=net, S=S, near=1 - ramp(off, NEAR, FAR), swings=swings * (off < FAR), z=z, told=told, clips=clips))
     a, b = pieces
     y = P[:, 1]
     a["share"] = a["near"] * np.maximum(ramp(y, *WAIST), ramp(a["swings"], *SWINGS))
@@ -141,9 +144,9 @@ def main():
             have = [str(n) for n in p["clips"][0]["names"]]
             muscles = [[head["muscles"].index(n) for n in have if n.endswith(q) and any(k in n for k in g.split(","))] for g in learn.GROUPS.split("|") for q in ("_l", "_r")]
         layers = [[k, *np.atleast_2d(v).shape] if v.ndim > 1 else [k, len(v), 1] for k, v in p["net"].items()]
-        say.append(dict(name=p["name"], points=len(on), shapes=len(T), parts=parts, about=np.asarray(about).tolist(), muscles=muscles, layers=layers, told=len(lo)))
+        say.append(dict(name=p["name"], points=len(on), shapes=len(T), parts=parts, about=np.asarray(about).tolist(), muscles=muscles, layers=layers, told=len(lo), **(dict(places=p["places"], near=forces.NEAR) if p["places"] else {})))
         body += b"".join(v.astype("<f4").tobytes() for v in (size, most, middle - half, middle + half, *p["net"].values()))
-        body += on.astype("<i4").tobytes() + p["share"][on].astype("<f4").tobytes() + np.round(T / size[:, None, None] * 32767).astype("<i2").tobytes()
+        body += on.astype("<i4").tobytes() + p["share"][on].astype("<f4").tobytes() + (P[on].astype("<f4").tobytes() if p["places"] else b"") + np.round(T / size[:, None, None] * 32767).astype("<i2").tobytes()
         body += b"\0" * (-len(body) % 4)
         print(f"{p['name']}: {len(on)} points of the skin, {(p['share'] > 0.99).sum()} of them wholly")
     # Where a hip bends, what the lower network says is as large as the folds that the bones make. Which way that skin looks can only be seen in the pose, so
