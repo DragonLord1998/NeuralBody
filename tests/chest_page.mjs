@@ -25,13 +25,13 @@ await visit('NeuralBody/chest', (process.argv[2] || 'phone,desk').split(','), as
   }
   // the networks, on their own through movements they never saw: how far off, against how far the skin moves
   const off = (which) => page.evaluate((low) => {
-    const net = low ? demo.low.net : demo.net, K = net.shapes, B = 12 * net.many, G = net.groups;
+    const net = low ? demo.low.net : demo.net, K = net.shapes, B = 12 * net.many, G = net.groups, T = 3 * net.places.length;
     let miss = 0, all = 0;
     for (const m of net.moves) {
       const f = net.flesh(), bones = (i) => Array.from(m.bones.subarray(B * i, B * i + B));
       f.begin(bones(0), m.truth.subarray(0, K));
       for (let i = 1; i < m.steps; i++) {
-        f.step(bones(i), m.pull.subarray(G * i, G * i + G));
+        f.step(bones(i), m.pull.subarray(G * i, G * i + G), m.force && m.force.subarray(T * i, T * i + T)); // what pushed there, too
         for (let k = 0; k < K; k++) ((miss += (f.now[k] - m.truth[K * i + k]) ** 2), (all += (m.truth[K * i + k] - m.truth[k]) ** 2));
       }
     }
