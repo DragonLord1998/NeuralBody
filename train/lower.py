@@ -1,8 +1,8 @@
 """Belly, seat and thighs in the slow simulation, from below the breasts to above the knees: train/chest.py with bones that move against each other.
 
-    PYTHONPATH=../NeuralCharacterEngine python train/lower.py bones ../NeuralCharacterEngine/examples/alex.glb ../NeuralMotion/motions lower.moves.npz
+    PYTHONPATH=../NeuralCharacterEngine python train/lower.py bones ../NeuralCharacterEngine/examples/alex.glb ../NeuralMotion/motions alex.npz lower.moves.npz
     python train/lower.py rest alex.npz rest.lower.npz
-    python train/lower.py move alex.npz rest.lower.npz lower.moves.npz squat squat.npz
+    python train/lower.py move alex.npz rest.lower.npz lower.moves.npz squat squat.npz                  # `slack` at the end: muscles that never pull
     python train/lower.py move alex.npz rest.lower.npz lower.moves.npz chair_sit sit.npz 0.49 -0.22      # height and front edge of the seat
     python train/lower.py follow alex.npz rest.lower.npz lower.learn.npz clips.lower/        # for the network; the movements: `bones` with `learn` at the end
     python train/lower.py film alex.npz squat.npz squat.mp4            # or squat.jpg 0,1.2,2 for single moments
@@ -17,6 +17,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chest  # noqa: E402
+import tense  # noqa: E402
 
 RATE, STARTS = 120, 0.8
 LOW, HIGH, WIDE = 0.43, 1.14, 0.35  # metres: the piece that is cut out, standing
@@ -28,7 +29,7 @@ MADE, MADE_TEST = 16, 2
 LONG = dict(walk=4.0, jog=3.5, squat=5.0, jump=3.5, bow=4.0, chair_sit=6.0, turn_around=4.0)
 
 
-def skeleton(c, motion, long, faster=None):
+def skeleton(c, motion, long, faster=None, lines=None):
     """steps x bones x 3 x 4: all bones in a movement, from standing"""
     from scipy.ndimage import gaussian_filter1d
     from scipy.spatial.transform import Rotation
@@ -45,10 +46,13 @@ def skeleton(c, motion, long, faster=None):
         q *= np.cumprod(np.r_[1, np.where((q[1:] * q[:-1]).sum(1) < 0, -1, 1)])[:, None]
         q = gaussian_filter1d(q, 0.02 * RATE, axis=0, mode="nearest")
         R[:, j] = Rotation.from_quat(q / np.linalg.norm(q, axis=1, keepdims=True)).as_matrix()
-    return np.array([c.matrices(R[i], c.places(R[i], h[i])) for i in range(n)])
+    places = [c.places(R[i], h[i]) for i in range(n)]
+    if lines is not None:
+        lines.kept = lines.follow(R[::2], places[::2], 2 / RATE)
+    return np.array([c.matrices(R[i], places[i]) for i in range(n)])
 
 
-def bones(character, motions, out, learn=""):
+def bones(character, motions, blocks, out, learn=""):
     """the movements to look at; with `learn` those for the network: many of NeuralMotion, and some of them thrown about by chance"""
     import nce
     import moves as made
@@ -56,22 +60,35 @@ def bones(character, motions, out, learn=""):
     c, all_ = nce.load(character), {}
     file = c.matrices(np.tile(np.eye(3), (len(c.parent), 1, 1)), c.joints)
     all_["file_to_standing"], all_["parts"] = file, [c.roles[r] for r in PARTS]
+    lines = tense.Lines(c, np.load(blocks))
+    all_["tense_use"], all_["tense_centre"], all_["tense_names"] = lines.use, lines.centre, np.array(lines.m.names)[lines.use]
+
+    def pulls(name, G=None):
+        maps, pull = (q[::2] for q in lines.kept)  # 30 a second
+        if G is not None:  # thrown about as a whole
+            G = G[::4][: len(maps)]
+            maps = np.concatenate((np.einsum("tab,tmkbc->tmkac", G[:, :, :3], maps[..., :3]), (np.einsum("tab,tmkb->tmka", G[:, :, :3], maps[..., 3]) + G[:, None, None, :, 3])[..., None]), 4).astype(np.float32)
+        all_[name + "_maps"], all_[name + "_pull"] = maps, pull
+
     load = lambda name: nce.Motion.load(Path(motions) / f"{name}.motion.json")
     if not learn:
         for name, long in LONG.items():
-            all_[name] = skeleton(c, load(name), long).astype(np.float32)
+            all_[name] = skeleton(c, load(name), long, lines=lines).astype(np.float32)
+            pulls(name)
     else:
         pairs = lambda s: list(zip(s.split()[::2], map(float, s.split()[1::2])))
         dice, vary = np.random.default_rng(1), lambda t: 1 + 0.18 * np.sin(2 * np.pi * t / 7)
         for name, long in pairs(LEARN) + pairs(TEST):
             m = load(name)
-            all_[name] = skeleton(c, m, long, vary if m.loop else None).astype(np.float32)
+            all_[name] = skeleton(c, m, long, vary if m.loop else None, lines).astype(np.float32)
+            pulls(name)
         under = "walk squat jog exercise_lunge dance_easy pick_up jumping_jack turn_around".split()
         for i in range(MADE + MADE_TEST):
-            M, G = skeleton(c, load(under[i % len(under)]), 8, vary), made.made_up(dice, 8)
+            M, G = skeleton(c, load(under[i % len(under)]), 8, vary, lines), made.made_up(dice, 8)
+            pulls(f"made_{i:02d}", G)
             all_[f"made_{i:02d}"] = np.concatenate((np.einsum("tab,tjbc->tjac", G[:, :, :3], M[..., :3]), (np.einsum("tab,tjb->tja", G[:, :, :3], M[..., 3]) + G[:, None, :, 3])[..., None]), 3).astype(np.float32)
         kept = [n for n, _ in pairs(TEST)] + [f"made_{i:02d}" for i in range(MADE, MADE + MADE_TEST)]
-        order = [n for n in np.random.default_rng(2).permutation([n for n in all_ if n not in ("file_to_standing", "parts", *kept)])]
+        order = [n for n in np.random.default_rng(2).permutation([n[:-5] for n in all_ if n.endswith("_pull") and n[:-5] not in kept])]
         all_["order"], all_["kept"] = order[:10] + kept + order[10:], kept
         print(f"{sum(len(all_[n]) for n in all_['order']) / RATE:.0f} s in {len(all_['order'])} movements")
     np.savez_compressed(out, **all_)
@@ -89,7 +106,7 @@ def hung(s, M, which=slice(None)):
     return np.einsum("nk,nkab,nb->na", w, M[B][..., :3], x) + np.einsum("nk,nka->na", w, M[B][..., 3])
 
 
-def move(s, R, moves, name, out, seat=None, skin=(chest.SKIN, chest.STIFFENS)):
+def move(s, R, moves, name, out, seat=None, slack=False):
     from scipy.spatial import cKDTree
 
     d = np.load(moves)
@@ -101,7 +118,8 @@ def move(s, R, moves, name, out, seat=None, skin=(chest.SKIN, chest.STIFFENS)):
         who = known.setdefault(len(P), tree.query(P)[1])
         return hung(s, M[min(max(round(t / chest.DT) - first, 0), len(M) - 1)], who)
 
-    f = chest.Flesh(s, R, drive=drive, seat=seat, skin=skin)
+    pull = None if slack else tense.Pulling(s, d, name, chest.DT)
+    f = chest.Flesh(s, R, drive=drive, seat=seat, tense=pull and (lambda t: pull(t - chest.BUILT)))
     seen, t0 = [], time.time()
     for i in range(1, first + len(M)):
         try:
@@ -135,7 +153,8 @@ def follow(s, R, moves, folder):
             continue
         M, seen, t0, known = d[name].astype(float), [], time.time(), {}
         at = lambda i: M[min(max(i - first, 0), len(M) - 1)]
-        f = chest.Flesh(s, R, drive=lambda P, t: hung(s, at(round(t / chest.DT)), known.setdefault(len(P), tree.query(P)[1])))
+        pull = tense.Pulling(s, d, name, chest.DT)
+        f = chest.Flesh(s, R, drive=lambda P, t: hung(s, at(round(t / chest.DT)), known.setdefault(len(P), tree.query(P)[1])), tense=lambda t: pull(t - chest.BUILT))
         try:
             for i in range(1, first + len(M)):
                 f.step()
@@ -144,7 +163,7 @@ def follow(s, R, moves, folder):
         except RuntimeError as e:
             print(f"{name}: {e} after {len(seen) / 60:.1f} s", flush=True)
         if len(seen) > 60:
-            chest.kept(folder / f"{name}.npz", np.array(seen), M[::2][: len(seen), d["parts"]], time.time() - t0)
+            chest.kept(folder / f"{name}.npz", np.array(seen), M[::2][: len(seen), d["parts"]], time.time() - t0, pull=pull.pull(np.arange(len(seen)) / 60).astype(np.float32), names=d["tense_names"])
         del f
 
 
@@ -265,4 +284,6 @@ if __name__ == "__main__":
         measure(piece(a[0]), np.load(a[1])["R"], a[2:])
     else:
         s = piece(a[0])
-        move(s, np.load(a[1])["R"], a[2], a[3], a[4], tuple(map(float, a[5:])) or None)
+        slack = "slack" in a
+        a = [q for q in a if q != "slack"]
+        move(s, np.load(a[1])["R"], a[2], a[3], a[4], tuple(map(float, a[5:])) or None, slack)

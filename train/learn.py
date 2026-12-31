@@ -26,6 +26,20 @@ HIP = np.array([0, 1.2, 0.05])
 LOWER = np.array([[0, 0.95, 0], [0, 1.08, 0], [0.09, 0.72, 0], [-0.09, 0.72, 0]])
 
 
+GROUPS = """gluteus maximus|gluteus medius,tensor|vastus,rectus femoris|biceps femoris,semi|adductor,gracilis|iliopsoas,sartorius|rectus abdominis|oblique|back,multifidus,quadratus"""
+
+
+def loads(c):
+    """a clip -> what the network is told in every step: `pulls`, and where there is one how hard each group of muscles pulls, left and right"""
+    f = pulls(c["M"])[: len(c["U"])]
+    if "pull" not in c:
+        return f
+    names = [str(n) for n in c["names"]]
+    rows = [[n.endswith(q) and any(k in n for k in g.split(",")) for n in names] for g in GROUPS.split("|") for q in ("_l", "_r")]
+    G = np.array(rows, float)
+    return np.c_[f, 2 * c["pull"][: len(f)] @ (G / np.maximum(G.sum(1), 1)[:, None]).T].astype(np.float32)
+
+
 def pulls(M, about=HIP):
     """T x 3 x 4: where the rib cage is -> T x 15: what pulls at the flesh in step t, in its own axes.
     T x bones x 3 x 4: the same for each bone, and how each is turned against the first (9 numbers)"""
@@ -106,7 +120,7 @@ def main():
         big = np.concatenate([c["U"] @ (c["S"] @ V.T) for c in (clips[n] for n in names)]).std(0)[0]
     many = V.shape[1] // 3
     Z = {n: torch.tensor(c["U"] @ (c["S"] @ V.T) / big, dtype=torch.float32, device=at) for n, c in clips.items()}
-    F = {n: torch.tensor(pulls(c["M"])[: len(Z[n])], device=at) for n, c in clips.items()}
+    F = {n: torch.tensor(loads(c), device=at) for n, c in clips.items()}
     miss = {n: np.sqrt((np.linalg.norm(c["U"] @ c["S"] - (c["U"] @ (c["S"] @ V.T)) @ V) ** 2) / len(c["U"]) / many) * 1000 for n, c in clips.items()}
     T = torch.cat([Z[n] for n in names])
     starts = lambda many: torch.cat([torch.arange(1, len(Z[n]) - many) + o for n, o in zip(names, np.cumsum([0] + [len(Z[n]) for n in names[:-1]]))]).to(at)

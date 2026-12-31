@@ -57,14 +57,15 @@ def trunk(path, low=0.98, high=1.47, arm=0.30):
     held[cut[cut >= 0]] = True
     all_ = lambda f: (f >= 0).all(1)
     return dict(X=X, T=t, volume=volumes(X, t), held=held, who=use, skin=skin[all_(skin)], cables=cables[all_(cables)], area=d["cable_area"][all_(cables)],
-                **{k: d[k][on] for k in ("kind", "breast", "shear", "dense")})
+                **{k: d[k][on] for k in ("kind", "muscle", "fibre", "breast", "shear", "dense")})
 
 
 # ---- the simulation ----
 class Flesh:
-    """rest: where the corners lie while nothing pulls. drive(corners, seconds): where held corners shall be; None: they stand still"""
+    """rest: where the corners lie while nothing pulls. drive(corners, seconds): where held corners shall be; None: they stand still.
+    tense(seconds): corners of muscles that pull, where they want to be and how firmly (train/tense.py); only together with drive"""
 
-    def __init__(self, s, rest, dt=DT, drive=None, contact=True, softer=1.0, glass=None, arms=None, seat=None, skin=(SKIN, STIFFENS), work="/tmp/chest"):
+    def __init__(self, s, rest, dt=DT, drive=None, contact=True, softer=1.0, glass=None, arms=None, seat=None, skin=(SKIN, STIFFENS), tense=None, work="/tmp/chest"):
         from uipc import Engine, Logger, Scene, World, view
         from uipc import constitution as law
         from uipc import geometry as geo
@@ -104,6 +105,11 @@ class Flesh:
                 v = info.geo_slots()[0].geometry().vertices()
                 view(v.find("is_constrained"))[on] = 1
                 view(v.find("aim_position"))[on] = self.drive(P, info.frame() * dt).reshape(-1, 3, 1)
+                if tense is not None and name == "flesh":
+                    who, aim, firm = tense(info.frame() * dt)
+                    view(v.find("is_constrained"))[who] = firm > 1e-4
+                    view(v.find("aim_position"))[who] = aim.reshape(-1, 3, 1)
+                    view(v.find("strength_ratio"))[who] = np.maximum(firm, 1e-4)
 
             return lambda: scene.animator().insert(scene.objects().find(name)[0], move)
 
@@ -307,7 +313,7 @@ def move(s, R, what, out, softer=1.0, skin=(SKIN, STIFFENS)):
     np.savez_compressed(out, Q=np.array(seen), what=what, dt=4 * DT)
 
 
-def kept(file, own, M, took):
+def kept(file, own, M, took, **more):
     """own: steps x corners x 3, how far the skin is from where its bones would have it; as a sum of 160 shapes. M: where the bones are"""
     D = own.reshape(len(own), -1)
     e, V = np.linalg.eigh(D @ D.T)
@@ -315,7 +321,7 @@ def kept(file, own, M, took):
     S = U.T @ D
     off = np.linalg.norm((U @ S - D).reshape(len(D), -1, 3), axis=2)
     half = file.with_suffix(".part.npz")
-    np.savez(half, U=U.astype(np.float32), S=S.astype(np.float32), M=M.astype(np.float32))
+    np.savez(half, U=U.astype(np.float32), S=S.astype(np.float32), M=M.astype(np.float32), **more)
     half.rename(file)
     print(f"{file.stem}: {len(own) / 60:.1f} s in {took:.0f} s; kept to {1000 * np.sqrt((off**2).mean()):.3f} mm, {1000 * off.max():.2f} at worst", flush=True)
 

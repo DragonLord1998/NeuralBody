@@ -274,7 +274,7 @@ What is not right yet: leaning forward the flesh hangs less than in the footage 
 [train/lower.py](train/lower.py) does the same with the piece from below the breasts to above the knees, 73,477 blocks. Here the bones move against each other: pelvis, spine and thigh bones go where the skeleton goes in a movement of NeuralMotion, and muscles, fat and skin follow. The page has it under "Belly, seat, thighs". The six seconds of sitting down took 78 on a Tesla T4 that was busy with another simulation as well.
 
 ```sh
-PYTHONPATH=../NeuralCharacterEngine python train/lower.py bones ../NeuralCharacterEngine/examples/alex.glb ../NeuralMotion/motions lower.moves.npz
+PYTHONPATH=../NeuralCharacterEngine python train/lower.py bones ../NeuralCharacterEngine/examples/alex.glb ../NeuralMotion/motions alex.npz lower.moves.npz
 python train/lower.py rest alex.npz rest.lower.npz
 python train/lower.py move alex.npz rest.lower.npz lower.moves.npz squat squat.npz
 python train/lower.py measure alex.npz rest.lower.npz squat.npz
