@@ -22,8 +22,8 @@ const BELOW = {
   chair_sit: ['Sit', 'Seat and thighs are pressed flat on a chair, spread sideways, and come back.'],
 };
 // movements that the network never saw; `made`: put together by chance
-const NEW = { walk_brisk: 'Brisk walk', dance_groove: 'Dance', turn_right: 'Turn', pillow_shake: 'Shake a pillow', drawer_low: 'Low drawer', sofa_lie: 'Lie down', made_28: 'Wild 1', made_29: 'Wild 2', made_30: 'Wild 3', strap: 'Strap', force_60: 'Pushes 1', force_61: 'Pushes 2', force_62: 'Pushes 3', force_63: 'Pushes 4', force_64: 'Pushes 5', force_65: 'Pushes 6' };
-const NEW_BELOW = { walk_brisk: 'Brisk walk', dance_groove: 'Dance', turn_right: 'Turn', pillow_shake: 'Shake a pillow', drawer_low: 'Low drawer', made_16: 'Wild 1', made_17: 'Wild 2' };
+const NEW = { walk_brisk: 'Brisk walk', dance_groove: 'Dance', dance_video: 'Dance from a video', turn_right: 'Turn', pillow_shake: 'Shake a pillow', drawer_low: 'Low drawer', sofa_lie: 'Lie down', made_28: 'Wild 1', made_29: 'Wild 2', made_30: 'Wild 3', strap: 'Strap', force_60: 'Pushes 1', force_61: 'Pushes 2', force_62: 'Pushes 3', force_63: 'Pushes 4', force_64: 'Pushes 5', force_65: 'Pushes 6' };
+const NEW_BELOW = { walk_brisk: 'Brisk walk', dance_groove: 'Dance', dance_video: 'Dance from a video', turn_right: 'Turn', pillow_shake: 'Shake a pillow', drawer_low: 'Low drawer', made_16: 'Wild 1', made_17: 'Wild 2' };
 const show = await createShow({ name: 'NeuralBody', what: 'The slow simulation' });
 if (show) start().catch((e) => (console.error(e), show.say('Something is missing', e.message)));
 

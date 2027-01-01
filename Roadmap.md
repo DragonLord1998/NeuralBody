@@ -35,6 +35,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 
 ## Next
 
+- [ ] The lower network taught with quick spins and with thighs turned in and out: on a real dance it is 3.2 mm off of 8.2, the chest 0.5 of 7.3
 - [ ] The two networks for Sam too; and the lower one taught with forces, as the chest is
 - [ ] Teach springs and network anew with simulations of the present Alex, and with many ways to strew the points, so that it does not depend on luck. One number of a place (how soft it is further down the limb) must then keep its sign in the mirrored half of the training; so far it is turned round there
 - [ ] More points in the bust: about 28 mm lie between them now, which is too coarse for the edge of a tight neckline or a seam

@@ -337,6 +337,15 @@ The chest network also feels forces, at 32 places of the skin. So it needs to kn
 
 So calm pushes come out well, and the hardest ones can be off by a good third. On the page the strap can be dragged with a finger.
 
+**The last test: a real dancer.** 30 seconds of dancing were [captured from a video](https://github.com/DragonLord1998/NeuralMotion/blob/main/docs/capture.md) and fitted to Alex. The slow simulation did them as well, only to compare; the networks were not taught with them. On their own from the first step to the last, in mm of the skin (rms):
+
+| | The skin moves | Network off | Worst moment | The shapes alone |
+| --- | --- | --- | --- | --- |
+| Chest | 7.3 | 0.53 | 2.5, 9.0 s in | 0.06 |
+| Belly, seat, thighs | 8.2 | 3.24 | 8.8, 12.7 s in | 1.46 |
+
+The chest is 0.26 mm off in the middle moment and worst in two quick spins: the dancer turns at up to 8.9 radians a second. Before it was taught with forces it was 0.96 mm off, and 7.0 in the first spin: its movements then turned at 4.6 at most, those with forces at up to 9.7. Belly, seat and thighs are 2.5 mm off in the middle moment, and that all through the dance. In 71 % of its steps at least one input lies outside what the network was taught, most often how far a thigh is turned in or out (the one leg in 47 %, the other in 35 % of the steps). That is the likely cause, not a proven one. "Dance from a video" is in the demo, and on the page of the slow simulation under "Learned", with the simulation beside it.
+
 What they cannot do: the lower network knows no forces, neither knows a glass or a chair, and they are as right as the simulation, which has not been held against a scan of a person. The muscle under the breasts is slack in the simulation of the chest.
 
 [train/moves.py](train/moves.py) puts together 71 movements for the chest, 10 minutes in all: walks, jumps, bending down, lying down and others from NeuralMotion, and made-up ones that mix leaning, turning, bouncing and dead stops. Belly, seat and thighs have 51, 6 minutes. `follow` simulates them, and [train/learn.py](train/learn.py) teaches the network, 25 minutes for each on an A100.
