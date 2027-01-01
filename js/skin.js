@@ -3,6 +3,7 @@
 // wet and cold it is (colour.js). It runs anywhere, also without a page; flesh.js runs it in a worker.
 import { Colour } from './colour.js';
 import { Contact } from './contact.js';
+import { learnedOf } from './learned.js';
 import { Muscles } from './muscles.js';
 import { load, read, Tissue } from './tissue.js';
 
@@ -18,8 +19,9 @@ const CLOSE = 0.0003; // metres: a mesh whose points lie further from those of t
  *  alex.other.flesh beside alex.flesh, as a page may still have either of the two characters. It is asked for only if the first does not fit */
 export async function skinOf(from, mesh) {
   const file = await load(from);
+  const made = (file, at) => Object.assign(new Skin(file, mesh), { from: at });
   try {
-    return new Skin(file, mesh);
+    return made(file, from);
   } catch (e) {
     const other = typeof from === 'string' ? from.replace(/(\.[^./?#]+)(?=$|[?#])/, '.other$1') : from;
     if (other === from) throw e;
@@ -27,7 +29,7 @@ export async function skinOf(from, mesh) {
       throw /: 4(?!29)\d\d$/.test(none.message) ? e : none; // there is none; or a server is busy, and then nobody knows
     });
     try {
-      return new Skin(second, mesh);
+      return made(second, other);
     } catch {
       throw e;
     }
@@ -47,6 +49,7 @@ export class Skin {
     this.flexes = Boolean(this.muscles); // switch them off here
     this.strong = 1; // how far they rise: 1 as in life
     this.much = this.flexes ? 1 : 0; // and just now, on the way there
+    this.faces_ = faces;
     this.stirs(faces);
     if (this.muscles) this.swells(faces);
     if (d.tense_at) {
@@ -59,6 +62,37 @@ export class Skin {
     this.colour = d.zone_many ? new Colour(d, this.points) : null; // files made before 28 December 2026 have no zones
   }
 
+  /** the networks that copy the slow simulation, if the file names some: they come in as soon as they are there. A page goes on without them until then */
+  async learn() {
+    const { learned } = this.d.about;
+    if (!learned || !/^\w+:/.test(this.from)) return false; // from bytes nobody knows where the other file lies
+    const made = learnedOf(await load(new URL(learned, this.from).href), this.d);
+    this.learns(made);
+    return true;
+  }
+
+  /** from now on the networks that copy the slow simulation move the flesh they know: what `learnedOf` of learned.js gives. null: the springs again */
+  learns(learned) {
+    if (learned) learned.here = this.tissue.last ? 0 : 1; // whoever is there already gets them little by little
+    if (learned) learned.wanted = this.tissue.learned?.wanted ?? true;
+    this.tissue.learned = learned;
+    if (learned && this.worn) this.wears(this.worn);
+    this.stirs(this.faces_);
+    if (this.muscles) this.swells(this.faces_);
+  }
+
+  /** how hard clothes press on every point of the mesh, N/m2, from now on; null: nothing is worn */
+  wears(pressure) {
+    this.worn = pressure;
+    this.tissue.learned?.wears(this.contact && pressure ? this.newtons(pressure) : null);
+  }
+
+  // the same as a force at each place of the closed skin, in the axes of the file: fabric presses straight in
+  newtons(pressure) {
+    const { born, first } = this.contact;
+    return born.map((v, k) => -v * pressure[first[Math.floor(k / 3)]] || 0);
+  }
+
   // The points that can move at all, and the faces round them: the rest of the body keeps its normals.
   stirs(faces) {
     const { d, n } = this,
@@ -68,6 +102,7 @@ export class Skin {
       turns = new Uint8Array(many); // whose normal can change
     for (let k = 0; k < many; k++) moves[k] = lay_at[k + 1] > lay_at[k];
     for (const i of d.breath_at) moves[one[i]] = 1;
+    if (this.tissue.learned) for (const o of this.tissue.learned.on) moves[o] = 1;
     const corners = (f) => [one[faces[f]], one[faces[f + 1]], one[faces[f + 2]]];
     for (let f = 0; f < faces.length; f += 3) if (corners(f).some((k) => moves[k])) for (const k of corners(f)) turns[k] = 1;
     const round = [];
@@ -180,6 +215,13 @@ export class Skin {
   step(bones, dt, air = 0, offset = new Float32Array(3 * this.n), normals = new Float32Array(3 * this.n), more) {
     const { moving, turning, points, x, flat, home } = this;
     const lift = this.pull(bones, dt, more);
+    const { learned } = this.tissue;
+    if (learned) {
+      learned.step(bones, dt, this.muscles);
+      learned.lays(this.tissue.softness, this.tissue.carried);
+      // that muscles get thicker is in what the network says already
+      if (lift) learned.on.forEach((o, k) => (lift[o] *= 1 - learned.here * Math.min(1, learned.thick[k])));
+    }
     offset.set(this.tissue.step(bones, dt, this.contact && (() => this.contact.step(this.tissue, bones, dt, more))));
     this.breathe(air, offset);
     if (lift) this.flex(lift, offset);
@@ -189,7 +231,76 @@ export class Skin {
     this.contact?.turns(this.sum);
     normals.set(this.calm ?? home);
     for (let k = 0; k < turning.length; k++) mixed(home, turned, flat, normals, 3 * turning[k], 3 * turning[k]);
+    if (learned?.here) this.poses(learned, bones, normals);
     return { offset, normals, tense: this.shows() };
+  }
+
+  // Where a hip bends deeply, skin goes as far as the bones fold it, and in the pose of the file it lies inside out. So there the normals are taken from the
+  // skin in the room, and turned back, as whoever draws it turns them with the bones
+  poses(learned, bones, normals) {
+    const { posed, bends, here } = learned;
+    const { of, bones: who, much, each } = posed;
+    const { x, home, flat } = this;
+    const { one } = this.d;
+    if (this.posing !== learned) {
+      this.posing = learned;
+      const slot = new Int32Array(this.d.lay_at.length - 1).fill(-1);
+      of.forEach((o, k) => (slot[o] = k));
+      this.of = { first: new Int32Array(of.length), faces: [], turning: [], slot: [] };
+      one.forEach((o, i) => {
+        const k = slot[o];
+        if (k < 0) return;
+        this.of.first[k] = i;
+        if (bends[k]) (this.of.turning.push(i), this.of.slot.push(k));
+      });
+      const { faces } = this;
+      for (let f = 0; f < faces.length; f += 3) {
+        const three = [0, 1, 2].map((q) => slot[one[faces[f + q]]]);
+        if (three.every((k) => k >= 0)) this.of.faces.push(...three);
+      }
+      this.of.faces = Uint32Array.from(this.of.faces);
+      Object.assign(this.of, { m: new Float64Array(9 * of.length), at: new Float64Array(3 * of.length), sum: new Float64Array(3 * of.length) });
+    }
+    const { first, faces, turning, slot, m, at, sum } = this.of;
+    m.fill(0);
+    sum.fill(0);
+    for (let k = 0; k < of.length; k++) {
+      const [a, b, c] = [x[3 * first[k]], x[3 * first[k] + 1], x[3 * first[k] + 2]];
+      for (let r = 0; r < 3; r++) {
+        let [u, v, w, t] = [0, 0, 0, 0];
+        for (let j = each * k; j < each * k + each; j++) {
+          const [s, q] = [much[j], 12 * who[j] + 4 * r];
+          ((u += s * bones[q]), (v += s * bones[q + 1]), (w += s * bones[q + 2]), (t += s * bones[q + 3]));
+        }
+        ((m[9 * k + 3 * r] = u), (m[9 * k + 3 * r + 1] = v), (m[9 * k + 3 * r + 2] = w));
+        at[3 * k + r] = u * a + v * b + w * c + t;
+      }
+    }
+    for (let f = 0; f < faces.length; f += 3) {
+      const [a, b, c] = [3 * faces[f], 3 * faces[f + 1], 3 * faces[f + 2]];
+      const [ux, uy, uz] = [at[b] - at[a], at[b + 1] - at[a + 1], at[b + 2] - at[a + 2]];
+      const [vx, vy, vz] = [at[c] - at[a], at[c + 1] - at[a + 1], at[c + 2] - at[a + 2]];
+      const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+      for (const o of [a, b, c]) ((sum[o] += nx), (sum[o + 1] += ny), (sum[o + 2] += nz));
+    }
+    for (let j = 0; j < turning.length; j++) {
+      const [i, k] = [3 * turning[j], slot[j]];
+      const [a, b, c, d, e, f, g, h, l] = m.subarray(9 * k, 9 * k + 9);
+      const [p, q, r] = sum.subarray(3 * k, 3 * k + 3);
+      // the way back is the inverse of the mixture of the bones, but for its size
+      const nx = (e * l - f * h) * p + (c * h - b * l) * q + (b * f - c * e) * r;
+      const ny = (f * g - d * l) * p + (a * l - c * g) * q + (c * d - a * f) * r;
+      const nz = (d * h - e * g) * p + (b * g - a * h) * q + (a * e - b * d) * r;
+      const size = 1 / (Math.hypot(nx, ny, nz) || 1);
+      const now = [nx * size, ny * size, nz * size];
+      const part = bends[k] * here;
+      let long = 0;
+      for (let s = 0; s < 3; s++) long += (now[s] += home[i + s] - flat[i + s]) ** 2;
+      long = Math.sqrt(long) || 1;
+      for (let s = 0; s < 3; s++) normals[i + s] = (1 - part) * normals[i + s] + (part * now[s]) / long;
+      const whole = 1 / (Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1);
+      for (let s = 0; s < 3; s++) normals[i + s] *= whole;
+    }
   }
 
   // how much of the relief is to be seen at each point of `leans`. null: nowhere so much that one would see it, and then drawing it costs nothing
@@ -275,6 +386,7 @@ export class Skin {
 
   clear() {
     this.tissue.clear();
+    this.tissue.learned?.clear();
     this.contact?.clear();
     this.muscles?.clear();
   }

@@ -44,7 +44,8 @@ body.room["air"] = 8                     # degrees C
 - [x] **All of it on an ordinary processor**, with numpy and scipy. PyTorch is only needed for training.
 - [x] Arms keep clear of the side of the chest while Alex walks and in the movements made for them (NeuralCharacterEngine, NeuralMotion)
 - [x] **A body in solid blocks**, bone, muscle, fat, gland and ligaments, for a slow and exact simulation: see [below](#solid-blocks).
-- [x] **That simulation for the chest**, on a [page of its own](https://dragonlord1998.github.io/NeuralBody/chest/): pressed against glass, squeezed by the arms, twisting, running, hopping and leaning: see [below](#the-slow-simulation-of-the-chest). Alex herself does not move like that yet, but her breasts hang the way they do there.
+- [x] **That simulation for the chest**, on a [page of its own](https://dragonlord1998.github.io/NeuralBody/chest/): pressed against glass, squeezed by the arms, twisting, running, hopping and leaning: see [below](#the-slow-simulation-of-the-chest).
+- [x] **Alex moves like that simulation**, on every page that draws them with `createFlesh`: two small networks that copy it move chest, belly, seat and thighs, driven by the bones and the muscles: see [below](#on-the-whole-alex).
 - [x] **A body that stands by its muscles**, on a [page of its own](https://dragonlord1998.github.io/NeuralBody/push/): a cube pushes it, it sways, steps or falls: see [below](#pushed-by-a-cube).
 
 Each part works alone:
@@ -65,14 +66,13 @@ Soft regions: belly, chest, seat, thighs, upper_arms, calves (these are the defa
 In progress:
 
 - [ ] Push Alex: get up from the floor by muscles alone nearly every time (now 5 of 48 falls within 90 seconds), and stay up under harder shoves
-- [ ] A small network for flesh that is pressed by the own arms, by things and by tight clothes. An exact simulation as its teacher works for one standing body; no training has begun
 
-- [ ] Flesh that behaves as in a slow, exact simulation. The [simulation of the chest](#the-slow-simulation-of-the-chest) is there, and so are [networks that copy it](#a-network-that-learns-from-it) for chest, belly, seat and thighs; next they have to move the whole Alex on every page
+- [x] The chest network feels forces: a strap, hands and clothes that press
+- [ ] The networks that copy the slow simulation, for Sam too, and the lower one taught with forces
 
 Next:
 
 - [ ] Springs and network learned anew with the present Alex
-- [ ] The character's own hands press in as well
 - [ ] More points in the bust, for the edge of a tight neckline or a seam
 - [ ] Smaller networks for slower devices
 
@@ -299,7 +299,7 @@ Standing, gravity moves this flesh by 5 mm at most, so the shape of Alex is the 
 - A fibre that is longer than the others of its row pulls harder, by the short-range stiffness of muscle ([Cui et al. 2008](https://pmc.ncbi.nlm.nih.gov/articles/PMC2488157/)). Otherwise muscles gather in lumps.
 - No row gets shorter than its muscle's line says, or than the bones would have it if they are closer. Otherwise the buttock gets a point.
 - Tendons are no blocks. The ends of the meat are drawn to where the line has them, no harder than the muscle itself pulls.
-- Muscles behind a deeply bent hip keep a lever, and the feet also press sideways on the floor. Without both the big buttock muscle would need all its strength for a squat without weights; so it peaks at 44 %. The lever is our own estimate. The live pages do not have the sideways press yet.
+- Muscles behind a deeply bent hip keep a lever, and the feet also press sideways on the floor. Without both the big buttock muscle would need all its strength for a squat without weights; so it peaks at 44 %. The lever is our own estimate. Both are in `neuralbody/muscles.py`, `neuralbody/dynamics.py` and `js/muscles.js`, so the muscles of every page work that way too.
 
 Against muscles that never pull (`slack` at the end of the command) the skin is elsewhere by, in mm:
 
@@ -326,7 +326,18 @@ Movements that the networks never saw, from the first moment to the last without
 
 Those are 9 and 7 movements for the test. The figures include what a mix of so few shapes cannot show: 0.13 mm for the chest, 0.80 for belly, seat and thighs, where more shapes would help. A step takes 0.1 to 0.2 ms in JavaScript on one core of a cloud computer; no phone has been timed yet. On the page the chest starts without knowing how fast it was, which costs up to 0.25 mm on average over a movement.
 
-What they cannot do: they know no glass, no arms, no chair and no clothes, and they are as right as the simulation, which has not been held against a scan of a person. The muscle under the breasts is slack in the simulation of the chest. Neither network moves the whole Alex yet.
+The chest network also feels forces, at 32 places of the skin. So it needs to know nothing about a strap, a hand or a dress: whoever can say how hard something presses where moves the flesh. [train/forces.py](train/forces.py) makes what it learned that from, random pushes, drags and a strap in the slow simulation. It has 126,400 numbers and learned from 130 movements, 18 minutes in all, for 25 minutes on an L4. What it never saw, in mm (rms):
+
+| | The skin moves | Network off |
+| --- | --- | --- |
+| Nine movements without a force, as above | | 0.14 to 0.70 |
+| A strap that is pulled | 8.8 | 0.83 |
+| Six rounds of hard random pushes | up to 17.6 | 0.62 to 7.33 |
+| Everything together | 14.0 | 2.37 (best linear rule 6.13) |
+
+So calm pushes come out well, and the hardest ones can be off by a good third. On the page the strap can be dragged with a finger.
+
+What they cannot do: the lower network knows no forces, neither knows a glass or a chair, and they are as right as the simulation, which has not been held against a scan of a person. The muscle under the breasts is slack in the simulation of the chest.
 
 [train/moves.py](train/moves.py) puts together 71 movements for the chest, 10 minutes in all: walks, jumps, bending down, lying down and others from NeuralMotion, and made-up ones that mix leaning, turning, bouncing and dead stops. Belly, seat and thighs have 51, 6 minutes. `follow` simulates them, and [train/learn.py](train/learn.py) teaches the network, 25 minutes for each on an A100.
 
@@ -339,6 +350,42 @@ python train/learn.py clips/ moves.npz chest.net.npz --page chest/chest.net
 python train/lower.py follow alex.npz rest.lower.npz lower.learn.npz clips.lower/
 python train/learn.py clips.lower/ lower.learn.npz lower.net.npz --minutes 25
 python train/learn.py clips.lower/ lower.learn.npz lower.net.npz --page chest/lower.net --blocks alex.npz
+```
+
+#### On the whole Alex
+
+[train/onto.py](train/onto.py) lays the shapes of both networks onto the skin that every page draws: 3,500 points of the chest, 1,800 of belly, seat and thighs. The result, `flesh/alex.learned` (2.9 MB), is named in the prepared file, so a page asks for nothing new: `createFlesh` begins with the springs, and as soon as that file is there the networks come in over a second. [js/learned.js](js/learned.js) steps them 60 times a second, whatever the page does. At the knees, the arms and the back the springs go on from there, and at the waist one network goes over into the other.
+
+Movements that the networks never saw, on the points of the skin that belong to them wholly, against the slow simulation, in mm (rms), 30 moments a second as on a page, bare:
+
+| | The skin moves | Springs, as before | Networks |
+| --- | --- | --- | --- |
+| Chest: brisk walk | 18.5 | 16.0 | 1.4 |
+| Chest: dance | 7.9 | 6.5 | 0.6 |
+| Chest: a low drawer | 17.1 | 13.4 | 0.7 |
+| Chest: shaking a pillow | 12.6 | 10.4 | 1.0 |
+| Belly, seat, thighs: brisk walk | 10.7 | 10.4 | 2.8 |
+| Belly, seat, thighs: dance | 8.5 | 8.3 | 1.8 |
+| Belly, seat, thighs: a low drawer | 24.3 | 23.8 | 5.1 |
+| Belly, seat, thighs: shaking a pillow | 8.5 | 8.3 | 2.3 |
+
+Much of what the springs miss below the waist is not swinging but how flesh folds and stretches when a hip bends, which they never knew.
+
+- **Muscles** drive the lower network, as `js/muscles.js` finds them in every moment. That they get thicker is in what it learned, so the swelling of `js/muscles.js` is left out there.
+- **What somebody wears** (`carried`) holds the breasts back the more, the farther they swing, as before. The networks learned from bare flesh. Belly, seat and thighs are not held back by it.
+- **Clothes** press on it: `flesh.wears(pressure)` takes how hard they press on every point, as `wardrobe.presses()` of NeuralCloth gives it, and the chest gives way and comes back. `flesh.felt` says at which points, so that the clothes dent the skin less there (`wardrobe.gives`). Below the waist clothes do not move the flesh yet.
+- **What presses** (arms, hands, a seat, a box) dents the flesh by the same rule as before, on top of what the networks say. A push of 15 N in front moves the chest by up to 23 mm, and it comes back to within 0.2 mm.
+- **Softness** makes the breasts swing and hang farther; below the waist only what is quicker than half a second, as a fold stays a fold.
+- **Folds in the groin.** Where a hip bends deeply, the simulated skin buckles into folds finer than the triangles that are drawn, and that looked like a lump. `onto.py` evens the shapes out there, at 200 points. Without that the low drawer would be 1.3 mm off instead of 5.1, and the walk 2.4 instead of 2.8. Skin there also goes as far as the bones fold it, so which way it looks is worked out in the pose (`poses` in js/skin.js), or it would be lit inside out.
+- **Touch** is a little rougher than with the springs, as the networks know none: a forearm in front of the chest stays 12.7 mm in the skin (11.8 with springs), whoever sits loses 50 cm³ of 44 litres (16 with springs; the test allows 28), and in a brisk walk the arms now press the swinging flesh by up to 5.8 mm. `tests/contact.mjs` runs on the springs.
+- They are never told more than they were in training, nor go further, by more than 15 %.
+- It costs 1.4 ms of a moment on a cloud computer, where springs, muscles and skin take 4.2. A device that is too slow goes back to the springs by itself, and `springs: true` never loads them.
+
+Only the present Alex has such a file. Sam goes on with the springs, and so does `Body` in Python.
+
+```sh
+python -m neuralbody prepare alex.glb --out alex.flesh --strewn 0      # first; it does not know the networks
+PYTHONPATH=../NeuralCharacterEngine python train/onto.py alex.glb alex.npz alex.flesh alex.learned chest.net.npz clips/ lower.net.npz clips.lower/
 ```
 
 ## Measured
@@ -357,7 +404,7 @@ On three bodies: Sam, a taller and heavier variant of Sam made by rule, and Alex
 | Inside of an elbow bent by 100 degrees while the arm pulls | the skin moves by less than 1 mm there, by 9 mm on the upper arm: on the inside of a bent elbow or knee skin lies on skin, and nothing rises |
 | Skin above muscles of somebody who stands relaxed | does not move at all; when an engine lets them shift their weight or look about, up to 0.7 mm on Alex, 0.4 mm on Sam |
 | Contact: a flat thing 20 mm deep in the chest, the back or the seat of Alex | 0 to 1.4 mm of it are left on the back and the chest, 9 of 28 mm where somebody sits, as bone is near there; the skin beside it rises by 7 to 16 mm. Sam, with less flesh in front and points farther apart: 10 of 20 mm on the chest, 16 of 29 on the seat, below 1 mm on the back |
-| Contact: a forearm 24 mm deep in the chest of Alex, 11 mm on Sam | 8 and 4 mm are left; nothing half a second after it is gone |
+| Contact: a forearm 17 mm deep in the chest of Alex, 11 mm on Sam | 12 and 4 mm are left; nothing half a second after it is gone. On Alex, whose breasts hang lower since 31 December 2026, five places in the crease below them are left out: up to 28 mm there |
 | Contact: volume | 100 to 550 cm³ move aside, and the whole body differs by 1 to 23 cm³ from the one without contact, 0.05 % at most |
 | Contact: whoever keeps still | on a box, a wall, a seat or a bed the skin moves by less than 0.05 mm between two moments. Round folded arms the flesh finds its place within 0.8 s, and then moves by less than 0.2 mm |
 | Contact: moments recorded in the flat of NeuralStudio, on the sofa, hugging a cushion there, on the side in bed | while nothing moves by more than half a millimetre, no place is more than 0.05 mm off the way of the moments before and after; over whole visits of eleven seconds 0.14 mm |
@@ -517,12 +564,12 @@ The network in this repo comes from 84 minutes of training, the springs alone fr
 
 ## Not there yet
 
-- The network is still a quarter to two fifths of the movement away from the simulation. It learned from an earlier Alex, and on the present one it depends on luck: strewn badly, one side of the chest is 65 % off, more than with springs alone. The file here is strewn well (34 and 33 %).
+- The older network, which moves Sam, the arms, calves and back, is still a quarter to two fifths of the movement away from its simulation. It learned from an earlier Alex, and on the present one it depends on luck: strewn badly, one side of the chest is 65 % off, more than with springs alone. The file here is strewn well (34 and 33 %).
 - The springs alone, for slow devices, are 43 and 49 % off on the present Alex, and with points 11 mm apart, in Python, 56 to 64 %.
 - The volume of the body is not kept exactly while soft parts swing: up to 1.0 % off in the jumping test on Alex (the simulation itself: up to 0.4 %, in jumping jacks and running). The test allows 1.5 %.
-- Contact is made by rule: the simulation that the network learned from knows none. Soft parts do not touch each other, and deep folds of the belly are only roughly right.
+- Contact is made by rule: the simulations that the networks learned from know none. Soft parts do not touch each other, and deep folds of the belly are only roughly right.
 - An upper arm that goes ahead close to the body still goes into the side of the chest: over the ribs flesh is thin and gives way by 2 cm at most. In a walk, a squat and sitting down on Alex up to 4 to 5 cm of the arm stay inside. The movement has to be changed for that: in those pictures the upper arm would have to stand out by 25 degrees instead of 6 to 11.
-- Hands are not felt yet, only arms down to the wrist. Things are boxes: a cup is felt as the box round it. What is longer than 90 cm in somebody's hands, a broom or a vacuum cleaner, is left out, as its box would be mostly air.
+- Hands are felt as a few round bars for the palm and the fingers, and only near soft parts. Things are boxes: a cup is felt as the box round it. What is longer than 90 cm in somebody's hands, a broom or a vacuum cleaner, is left out, as its box would be mostly air.
 - Seats, sofa and mattress count as firm. NeuralHome lets them sink in under somebody while they are drawn, by its own rule, so a small gap can show between a mattress and the body.
 - NeuralHome puts the lowest point of the hips on top of a seat, so a seat presses in by about 8 mm, less than in life.
 - Only the feet carry weight. Somebody who sits, lies or leans needs torques from an engine (`body.step(..., torque=...)`).

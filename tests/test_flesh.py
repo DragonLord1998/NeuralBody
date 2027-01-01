@@ -75,6 +75,18 @@ def test_page():
     assert worst < 0.3  # the page has the breath as a mixture of three ways to move, and numbers of half the size
 
 
+def test_learned():
+    """the networks that copy the slow simulation, on the whole Alex: js/learned.js (needs node)"""
+    node, c = need_node(), alex()
+    M = [c.matrices(*f) for m in (movements.jumps(c, 2.0), movements.squats(c, 2.0)) for f in frames(c, m, 30)]
+    with tempfile.TemporaryDirectory() as d:
+        mesh(c, Path(d), "alex")
+        np.array(M, np.float32).tofile(Path(d) / "moves.bin")
+        done = subprocess.run([node, HERE / "tests" / "learned.mjs", d, flesh_file(c)], capture_output=True, text=True)
+    print(done.stdout.rstrip(), done.stderr[-2000:])
+    assert done.returncode == 0
+
+
 def test_asks_again():
     """a server that is busy for a moment does not stop a page (needs node)"""
     done = subprocess.run([need_node(), HERE / "tests" / "again.mjs"], capture_output=True, text=True)

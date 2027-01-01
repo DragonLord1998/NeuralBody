@@ -4,6 +4,7 @@ import { createTrunk } from './draw.js';
 import { readMoves } from './moves.js';
 import { readLower } from './lower.js';
 import { readNet } from './net.js';
+import { createStrap } from './strap.js';
 
 const SAYS = {
   press: ['Glass', 'Alex is moved 6 cm into a pane of glass, waits, and goes back. The flesh has to go sideways.'],
@@ -21,7 +22,7 @@ const BELOW = {
   chair_sit: ['Sit', 'Seat and thighs are pressed flat on a chair, spread sideways, and come back.'],
 };
 // movements that the network never saw; `made`: put together by chance
-const NEW = { walk_brisk: 'Brisk walk', dance_groove: 'Dance', turn_right: 'Turn', pillow_shake: 'Shake a pillow', drawer_low: 'Low drawer', sofa_lie: 'Lie down', made_28: 'Wild 1', made_29: 'Wild 2', made_30: 'Wild 3' };
+const NEW = { walk_brisk: 'Brisk walk', dance_groove: 'Dance', turn_right: 'Turn', pillow_shake: 'Shake a pillow', drawer_low: 'Low drawer', sofa_lie: 'Lie down', made_28: 'Wild 1', made_29: 'Wild 2', made_30: 'Wild 3', strap: 'Strap', force_60: 'Pushes 1', force_61: 'Pushes 2', force_62: 'Pushes 3', force_63: 'Pushes 4', force_64: 'Pushes 5', force_65: 'Pushes 6' };
 const NEW_BELOW = { walk_brisk: 'Brisk walk', dance_groove: 'Dance', turn_right: 'Turn', pillow_shake: 'Shake a pillow', drawer_low: 'Low drawer', made_16: 'Wild 1', made_17: 'Wild 2' };
 const show = await createShow({ name: 'NeuralBody', what: 'The slow simulation' });
 if (show) start().catch((e) => (console.error(e), show.say('Something is missing', e.message)));
@@ -33,6 +34,7 @@ async function start() {
     trunk = await createTrunk(stage.device, stage.options, { rest: film.rest, faces: film.tri, glass: film.glass }),
     net = await readNet(new URL('chest.net', import.meta.url).href),
     chest = net.flesh(),
+    strap = await createStrap(show, { rest: film.rest, places: net.places }),
     mix = new Float32Array(net.shapes),
     // you: what the sliders ask for, and how far the bones have followed: lean, twist, up
     set = { by: 'film', move: film.moves[0], own: null, time: 0, speed: 1, shapes: film.shapes, truth: false, ask: [0, 0, 0], you: [0, 0, 0], fast: [0, 0, 0], left: 0, hop: -1 },
@@ -47,6 +49,8 @@ async function start() {
       Object.assign(set, { time: 0, left: 0, step: 0, you: [0, 0, 0], fast: [0, 0, 0], hop: -1 });
       chest.begin(set.own ? bones(0) : still, set.own?.truth.subarray(0, net.shapes));
       last = bones0 = set.own ? bones(0) : still;
+      strap.lets();
+      strap.pull.on = !set.own;
       seen(yours, !set.own);
       seen(beside, set.own);
     },
@@ -114,6 +118,7 @@ async function start() {
         show.say();
       }
       set.part = part;
+      (strap.lets(), (strap.pull.on = part !== 'low' && set.by === 'net' && !set.own));
       (seen(lowBox, part === 'low'), seen(top, part !== 'low'));
       if (part === 'low' && low.by === 'net') lowBegin(low.own.name);
       else if (part === 'low') lowPick((set.low || low.film.moves[0]).name);
@@ -122,7 +127,9 @@ async function start() {
     };
   const lean = slider({ label: 'Lean', min: -20, max: 90, step: 1, value: 0, text: (v) => `${v}°`, on: (v) => (set.ask[0] = (v * Math.PI) / 180) }),
     twist = slider({ label: 'Turn', min: -40, max: 40, step: 1, value: 0, text: (v) => `${v}°`, on: (v) => (set.ask[1] = (v * Math.PI) / 180) }),
-    yours = el('div', { style: 'display: grid; gap: 14px' }, lean, twist, el('button', { type: 'button', textContent: 'Make her hop', onclick: () => (set.hop = 0) })),
+    force = el('p', { className: 'small', style: 'margin: 0; min-height: 2.7em' }),
+    yours = el('div', { style: 'display: grid; gap: 14px' },
+      segment([['pull', 'Pull a strap'], ['press', 'Press in']], 'pull', (how) => (strap.lets(), (strap.pull.how = how)), 'What your finger does'), force, lean, twist, el('button', { type: 'button', textContent: 'Make her hop', onclick: () => (set.hop = 0) })),
     beside = el('div', { style: 'display: grid' }, segment([['', 'Network'], ['1', 'Simulation']], '', (v) => (set.truth = !!v), 'Who moves the flesh')),
     played = el('div', { style: 'display: grid; gap: 14px' },
       chips(film.moves.map((m) => [m.name, SAYS[m.name][0]]), set.move.name, pick, 'Movement'),
@@ -131,11 +138,12 @@ async function start() {
     ),
     learned = el('div', { style: 'display: grid; gap: 14px' },
       chips([['', 'You move her'], ...net.moves.map((m) => [m.name, NEW[m.name] || m.name])], '', begin, 'Movement'),
-      el('p', { className: 'small', style: 'margin: 0', textContent: 'The network never saw any of these. It knows no glass, no arms and no clothes yet.' }),
+      el('p', { className: 'small', style: 'margin: 0', textContent: 'The network never saw any of these. It feels forces on the skin: straps, tight fabric and hands are all the same to it. It knows no glass and no arms by themselves yet.' }),
       yours, beside,
     ),
     side = (by) => {
       set.by = by;
+      (strap.lets(), (strap.pull.on = false));
       (seen(played, by === 'film'), seen(learned, by !== 'film'));
       if (by === 'net') begin(set.own?.name || '');
     };
@@ -162,6 +170,7 @@ async function start() {
     }
     return film.placed(0, set.you[2], 0, set.you[0], set.you[1]);
   };
+  const touch = (i) => set.own.force?.subarray(3 * net.places.length * i, 3 * net.places.length * (i + 1)) ?? null;
   const learnedNow = (dt) => {
     set.left = Math.min(set.left + dt * set.speed * 60, 6);
     while (set.left >= 1) {
@@ -169,7 +178,7 @@ async function start() {
       if (set.own && ++set.step >= set.own.steps) begin(set.own.name);
       bones0 = last;
       last = set.own ? bones(set.step) : follow();
-      if (set.step || !set.own) chest.step(last);
+      if (set.step || !set.own) chest.step(last, null, set.own ? touch(set.step) : strap.force());
       else bones0 = last;
     }
     const K = net.shapes, u = set.left, i = set.step;
@@ -177,7 +186,13 @@ async function start() {
     else net.real(chest.now, chest.before, u, mix);
     set.time += dt * set.speed;
     const [a, b] = [here(bones0), here(last)];
-    return film.show(net.table, mix, K, a.map((v, k) => v + (b[k] - v) * u));
+    const at = a.map((v, k) => v + (b[k] - v) * u),
+      now = film.show(net.table, mix, K, at);
+    strap.follow(now, at);
+    if (set.own) strap.shows(touch(i));
+    const { newtons, corner } = strap.pull;
+    force.textContent = corner < 0 ? 'Drag on the chest: the flesh follows your finger, and falls back when you let go. Beside it you turn the picture.' : `${newtons.toFixed(0)} newtons, the weight of ${(newtons / 9.81).toFixed(1)} kg.`;
+    return now;
   };
   show.run((dt) => {
     if (set.part === 'low' && set.low) {
@@ -193,7 +208,7 @@ async function start() {
       if (set.time > set.move.long + 0.4) set.time = 0;
       trunk.set(film.at(set.move, set.time, set.shapes), set.move.name === 'press' ? 1 : 0, set.move.arms ? film.arms(set.move, set.time) : null);
     }
-    return { things: [trunk], tall: 0.9, middle: [0, 0.03], wide: 0.4, places: [[0, 1.2 + (set.time % 1), 0]] };
+    return { things: set.by === 'net' ? [trunk, strap.thing] : [trunk], tall: 0.9, middle: [0, 0.03], wide: 0.4, places: [[0, 1.2 + (set.time % 1), 0]] };
   });
-  globalThis.demo = { show, set, film, net, chest, trunk, get low() { return low; } }; // for tests
+  globalThis.demo = { show, set, film, net, chest, trunk, strap, get low() { return low; } }; // for tests
 }

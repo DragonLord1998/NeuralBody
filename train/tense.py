@@ -10,8 +10,7 @@ Cui et al. 2008). Without that some blocks of a row would shrink to nothing and 
 length: it gets no shorter than the muscle's line says, or the bones, if they would have it shorter still. Without that muscles bunched up to a point under the skin.
 A tendon draws no harder than its muscle.
 
-How hard each muscle pulls is worked out as in neuralbody/muscles.py, with two things added that make a deep squat what it is in people: muscles behind the hip keep
-a lever there, and the feet also press apart or together on the floor. Before, the big buttock muscle needed all its strength for a squat without weights.
+How hard each muscle pulls is worked out in neuralbody/muscles.py and dynamics.py.
 
 What is taken off: the pull that relaxed standing needs, as Alex was made with it.
 Not in it: fibres get no quicker or slower to pull by how fast they shorten, and feathered muscles pull as if their fibres ran along the muscle."""
@@ -23,10 +22,6 @@ import numpy as np
 STRESS, STIFF, STATIONS, EVERY, DENSE = 60e4, 23.4, 5, 4, 1060  # N/m2 at full pull, as in neuralbody/muscles.py; places along the meat; every how many steps they are kept; kg/m3
 WIDTH, PAST = 2.5, 0.025  # blocks further from their muscle's line than so many times its half width, or so many metres past its ends, are not its own
 ENDS, HELD = 0.1, 200.0  # so much of the meat at each end hangs on the tendon, and how firmly at full pull
-
-# the levers and the strength that muscles behind the hip keep however far it is bent, as in push/force.js: our estimate, made so that people can rise from a squat
-BEHIND = {"gluteus maximus upper": 0.03, "gluteus maximus lower": 0.04, "biceps femoris long": 0.055, "semitendinosus": 0.055, "semimembranosus": 0.055, "adductor magnus": 0.05}
-LONG = 0.6
 
 
 def rotation(A):
@@ -46,48 +41,9 @@ class Lines:
     def __init__(self, character, blocks):
         import sys
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-        from neuralbody.dynamics import JOINTS
-        from neuralbody.muscles import SOON, THICK, WAYS, Muscles
-        from neuralbody.shape import SEGMENTS
+        from neuralbody.muscles import SOON, THICK, Muscles
 
-        class Bent(Muscles):
-            """Behind a deeply bent hip the straight lines of the muscles run almost through the joint. In people they keep a lever there: see BEHIND"""
-
-            def lever(self, *a):
-                L, w = super().lever(*a)
-                rows = [k for k, (j, _, axis) in enumerate(self.known) if j.startswith("thigh") and axis[0] > 0.9]
-                for k in rows:
-                    i = [m for m, n in enumerate(self.names) if n[:-2] in BEHIND and n[-2:] == self.known[k][0][-2:]]
-                    L[k, i] = np.maximum(L[k, i], [BEHIND[self.names[m][:-2]] for m in i])
-                return L, w
-
-            def at_length(self, long):
-                return np.maximum(super().at_length(long), [LONG * (n[:-2] in BEHIND) for n in self.names])
-
-        def torques(self, R, at, *a):
-            """neuralbody/dynamics.py lets the floor push both feet the same way. People who stand on two feet also press them apart, or together, just as
-            much as spares hips and knees: that turns nothing in the trunk. At most half of what the less loaded foot carries, or it would slip"""
-            T = type(self).torques(self, R, at, *a)
-            on = [np.flatnonzero(self.foot == SEGMENTS.index(f"foot_{q}")) for q in "lr"]
-            load = [self.push[i, 1].sum() for i in on]
-            if min(load) < 1:
-                return T
-            c = [self.push[i, 1] @ self.feet[i] / n for i, n in zip(on, load)]
-            e = (c[1] - c[0]) * [1, 0, 1]
-            if np.linalg.norm(e) < 0.03:
-                return T
-            e, middle, more = unit(e), self.centres(R, at)[1:], np.zeros_like(T)
-            for q, p, way in zip("lr", c, (e, -e)):
-                for j in ("thigh", "shin", "foot"):
-                    k = JOINTS.index(f"{j}_{q}")
-                    more[k] = -np.cross(p - middle[k], way)
-            much = -(more * T).sum() / (more * more).sum()
-            self.pressed = np.clip(much, -0.5 * min(load), 0.5 * min(load))
-            return T + self.pressed * more
-
-        Bent.known = WAYS
-        self.c, self.m, self.soon = character, Bent(character), SOON
-        self.m.dynamics.torques = torques.__get__(self.m.dynamics)
+        self.c, self.m, self.soon = character, Muscles(character), SOON
         m, X, T, mu = self.m, blocks["points"], blocks["blocks"], blocks["muscle"]
         c = X[T].mean(1)
         import lower

@@ -17,11 +17,6 @@ const RISE = 0.015,
   LEAST = 0.01,
   SOON = 0.1; // seconds: what muscles cannot do by then the brain does not count on
 
-// Behind a bent hip the straight lines of muscles.js run through the joint, so that nobody could rise from a squat. People are strongest there: hip extension
-// gets weaker the straighter the hip is ("Joint moment-angle properties of the hip abductors and hip extensors"). The levers, in metres, are our estimate
-const BEHIND = { 'gluteus maximus upper': 0.03, 'gluteus maximus lower': 0.04, 'biceps femoris long': 0.055, semitendinosus: 0.055, semimembranosus: 0.055, 'adductor magnus': 0.05 },
-  LONG = 0.6; // and so much of its strength at that length
-
 /** speed as part of the fastest, below 0 while it gets shorter -> how much of its strength is left */
 export const atSpeed = (v) => (v <= -1 ? 0 : v < 0 ? (1 + v) / (1 - v / CURVE) : (1 + (STRETCHED * v * (1 + 1 / CURVE)) / (STRETCHED - 1)) / (1 + (v * (1 + 1 / CURVE)) / (STRETCHED - 1)));
 
@@ -49,13 +44,6 @@ export class Force extends Muscles {
     // ways of turning that share muscles: each arm, each leg, the trunk
     const names = Array.from({ length: this.w }, (_, i) => model.body.parts[d.way_joint[i] + 1].name);
     this.limbs = [/^(thigh|shin|foot)_l/, /^(thigh|shin|foot)_r/, /(arm|hand)_l/, /(arm|hand)_r/, /^(spine|chest|neck|head)/].map((r) => names.flatMap((k, i) => (r.test(k) ? [i] : []))).filter((l) => l.length);
-    // which lever of which muscle that is: the one about the way that bends the hip
-    this.behind = [];
-    this.keeps = new Float64Array(this.n);
-    d.about.muscles.forEach((m, i) => {
-      const least = BEHIND[(m.name ?? m).replace(/_[lr]$/, '')];
-      if (least) (this.behind.push({ i, least }), (this.keeps[i] = LONG));
-    });
   }
 
   /** after somebody was put somewhere else */
@@ -77,21 +65,7 @@ export class Force extends Muscles {
       this.before[i] = this.line[i];
       this.good[i] = this.atLength(i);
     }
-    for (const { i, least } of this.behind)
-      for (let k = this.from[i]; k < this.from[i + 1]; k++) {
-        const r = this.rows[k];
-        if (d.way_axis[3 * r] < 0.9 || !this.hip(d.way_joint[r] + 1)) continue;
-        if (this.lever[k] < least) this.lever[k] = least;
-      }
     this.fresh = false;
-  }
-
-  atLength(m) {
-    return Math.max(super.atLength(m), this.keeps?.[m] || 0);
-  }
-
-  hip(part) {
-    return this.model.body.parts[part].name.startsWith('thigh');
   }
 
   /** torque: for each way of moving of the model. ahead: seconds until it is asked again. stiff: 0..1, how much muscles across hold against each other */

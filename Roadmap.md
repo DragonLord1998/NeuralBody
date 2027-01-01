@@ -25,18 +25,18 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] A slow simulation of the chest on the solid blocks: glass, arms, twist, run, hop, lean; its skin gets firmer as it stretches ([page](https://dragonlord1998.github.io/NeuralBody/chest/))
 - [x] The same slow simulation for belly, seat and thighs, with bones that move against each other: walk, jog, jump, squat, sitting down ([page](https://dragonlord1998.github.io/NeuralBody/chest/), "Belly, seat, thighs"); its muscles pull as hard as the movement needs
 - [x] Two small networks that copy the slow simulation 60 times a second: chest 0.4 mm off, belly, seat and thighs 1.2 mm off, on movements they never saw ([page](https://dragonlord1998.github.io/NeuralBody/chest/), "Learned")
+- [x] Both networks move the flesh of the whole Alex on every page, driven by bones and muscles; the muscles of the pages keep their lever behind a bent hip and press the feet sideways
 
 ## In progress
 
 - [ ] Push Alex: stay up under harder shoves (at present 25 of 32 at 90 N for 0.2 s, 12 of 32 at 120 N). At 90 N the falls that are left come from the steps after the first one
 - [ ] Push Alex: get up from the floor by muscles alone. From kneeling it works in most tries, from a real fall not yet
-- [ ] A small network for soft tissue that is pressed, by the own arms, by things and by tight clothes. Its teacher, an exact simulation that is compared with pictures of how flesh hangs, how a tight dress presses it and how it swings after a hop, works for one standing body. Next come the examples to learn from; no training has begun
+- [ ] Harder pushes: the chest network feels forces, but the hardest random ones are off by a good third
 
 ## Next
 
-- [ ] The two networks move the flesh of the whole Alex, on every page; later with glass, arms, chairs and a strap
+- [ ] The two networks for Sam too; and the lower one taught with forces, as the chest is
 - [ ] Teach springs and network anew with simulations of the present Alex, and with many ways to strew the points, so that it does not depend on luck. One number of a place (how soft it is further down the limb) must then keep its sign in the mirrored half of the training; so far it is turned round there
-- [ ] The character's own hands press in as well: tried, and not good enough yet. Folded hands lie deeper than flesh can give way, so the movement has to keep them out first
 - [ ] More points in the bust: about 28 mm lie between them now, which is too coarse for the edge of a tight neckline or a seam
 - [ ] Only one file for Alex again, once nobody loads the character from before any more
 - [ ] Smaller networks for slower devices (planned, no training has begun)

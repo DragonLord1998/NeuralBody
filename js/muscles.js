@@ -21,6 +21,16 @@ const LEAP = 1.2; // metres in one moment: that is a cut, as in tissue.js
 const SMOOTH = 0.02; // seconds over which jitter of the movement is smoothed
 const FLAT = 0.0005; // metres; below that a tanh is a straight line, to a thousandth
 const LOOSE = 4e-4; // what ligaments take
+// behind a bent hip the big muscles keep so much of a lever, in metres, and so much of their strength: BEHIND and LONG in muscles.py
+const BEHIND = {
+  'gluteus maximus upper': 0.03,
+  'gluteus maximus lower': 0.04,
+  'biceps femoris long': 0.055,
+  semitendinosus: 0.055,
+  semimembranosus: 0.055,
+  'adductor magnus': 0.05,
+};
+const LONG = 0.6;
 const SOLES = 12; // the first of the places that carry on the floor; knees and hands come after them
 
 const ramp = (x, a, b) => {
@@ -78,6 +88,15 @@ export class Muscles {
     this.ends = Uint32Array.from(ends);
     this.lever = new Float64Array(rows.length);
     this.A = new Float64Array(rows.length);
+    this.behind = new Float64Array(rows.length).fill(-Infinity);
+    this.keeps = new Float64Array(n);
+    this.names.forEach((name, m) => {
+      const least = BEHIND[name.slice(0, -2)];
+      if (!least) return;
+      this.keeps[m] = LONG;
+      for (let k = from[m]; k < from[m + 1]; k++)
+        if (this.parts[d.way_joint[rows[k]] + 1] === `thigh${name.slice(-2)}` && d.way_axis[3 * rows[k]] > 0.9) this.behind[k] = least;
+    });
     this.rests = 0;
     this.clear();
   }
@@ -218,6 +237,41 @@ export class Muscles {
       torque[i + 2] = M[i + 2] - (cx * F[i + 1] - cy * F[i]);
       if (up[k] !== 255) for (let q = 0; q < 3; q++) ((F[3 * up[k] + q] += F[i + q]), (M[3 * up[k] + q] += M[i + q]));
     }
+    this.braced(aside);
+  }
+
+  // who stands on two feet presses them apart, or together, just as much as spares hips and knees
+  braced(aside) {
+    const { d, R1: R, at1: at, torque, push, feet, index } = this;
+    const on = ['foot_l', 'foot_r'].map((k) => index[k]);
+    const load = [0, 0];
+    const p = [new Float64Array(3), new Float64Array(3)];
+    for (let k = 0; k < push.length; k++) {
+      const s = on.indexOf(d.sole_of[k]);
+      if (s < 0) continue;
+      load[s] += push[k];
+      for (let q = 0; q < 3; q++) p[s][q] += push[k] * feet[3 * k + q];
+    }
+    const least = Math.min(...load);
+    if (least < 1) return;
+    for (const s of [0, 1]) for (let q = 0; q < 3; q++) p[s][q] /= load[s];
+    let [ex, ez] = [p[1][0] - p[0][0], p[1][2] - p[0][2]];
+    const wide = Math.hypot(ex, ez);
+    if (wide < 0.03) return;
+    ((ex /= wide), (ez /= wide));
+    const more = [];
+    let [with_, all] = [0, 0];
+    for (const s of [0, 1])
+      for (const j of ['thigh', 'shin', 'foot']) {
+        const k = index[`${j}_${'lr'[s]}`];
+        const [x, y, z] = [0, 1, 2].map((q) => p[s][q] - at[3 * k + q] - R[9 * k + 3 * q] * aside[3 * k] - R[9 * k + 3 * q + 1] * aside[3 * k + 1] - R[9 * k + 3 * q + 2] * aside[3 * k + 2]);
+        const [wx, wz] = s ? [-ex, -ez] : [ex, ez];
+        const t = [-y * wz, -(z * wx - x * wz), y * wx];
+        t.forEach((v, q) => ((with_ += v * torque[3 * k + q]), (all += v * v)));
+        more.push([k, t]);
+      }
+    const much = Math.min(Math.max(-with_ / all, -0.5 * least), 0.5 * least);
+    for (const [k, t] of more) t.forEach((v, q) => (torque[3 * k + q] += much * v));
   }
 
   // which push of the floor under the soles explains the movement best; -> all of it, upwards
@@ -409,7 +463,7 @@ export class Muscles {
           const [px, py, pz, fx, fy, fz] = [P[e], P[e + 1], P[e + 2], f[e], f[e + 1], f[e + 2]];
           sum += x * (py * fz - pz * fy) + y * (pz * fx - px * fz) + z * (px * fy - py * fx) - cx * fx - cy * fy - cz * fz;
         }
-        lever[k] = sum;
+        lever[k] = Math.max(sum, this.behind[k]);
       }
   }
 
@@ -417,7 +471,7 @@ export class Muscles {
   atLength(m) {
     const { d, line } = this,
       long = (line[m] - d.line[m]) / Math.max(d.meat_stand[m], d.fibre[m]);
-    return Math.exp(-((long / 0.55) ** 2)) * Math.cos(d.slant[m]);
+    return Math.max(Math.exp(-((long / 0.55) ** 2)) * Math.cos(d.slant[m]), this.keeps[m]);
   }
 
   // ---- which muscles do it with the least effort ----
