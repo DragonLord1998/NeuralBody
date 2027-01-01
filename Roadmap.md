@@ -21,6 +21,7 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 - [x] Arms keep clear of the side of the chest while Alex walks and in the movements made for them: the movement changed, not the flesh (NeuralCharacterEngine, NeuralMotion)
 - [x] A page where a cube pushes Alex: physics, 132 muscles that keep the balance, steps, falls, a switch that shows the muscles ([page](https://dragonlord1998.github.io/NeuralBody/push/))
 - [x] Alex in 250,000 solid blocks of bone, muscle, fat, gland and organs, with the ligaments of the breasts, ready for a slow simulation; a switch on the page with the cube shows them, cut open
+- [x] Alex has fuller legs, in the solid blocks, the prepared flesh and the networks
 - [x] Alex's breasts hang 6 cm lower, as such flesh does in the slow simulation
 - [x] A slow simulation of the chest on the solid blocks: glass, arms, twist, run, hop, lean; its skin gets firmer as it stretches ([page](https://dragonlord1998.github.io/NeuralBody/chest/))
 - [x] The same slow simulation for belly, seat and thighs, with bones that move against each other: walk, jog, jump, squat, sitting down ([page](https://dragonlord1998.github.io/NeuralBody/chest/), "Belly, seat, thighs"); its muscles pull as hard as the movement needs
