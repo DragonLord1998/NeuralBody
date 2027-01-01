@@ -6,12 +6,12 @@ export async function readNet(at) {
   const data = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),
     end = new Uint8Array(data).indexOf(10) + 1,
     head = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 0, end))),
-    { points, shapes: K, big, about, layers, moves, parts = [0], bones: many = 1, groups = 0 } = head;
+    { points, shapes: K, big, about, layers, moves, parts = [0], bones: many = 1, groups = 0, places = [], push = 1 } = head;
   let o = end;
   const next = (Kind, n) => ((o += n * Kind.BYTES_PER_ELEMENT), new Kind(data, o - n * Kind.BYTES_PER_ELEMENT, n)),
     size = next(Float32Array, K),
     net = Object.fromEntries(layers.map(([name, rows, across = 1]) => [name, { rows, across, w: next(Float32Array, rows * across) }]));
-  for (const m of moves) ((m.bones = next(Float32Array, 12 * many * m.steps)), (m.truth = next(Float32Array, K * m.steps)), (m.pull = next(Float32Array, groups * m.steps)), (m.long = (m.steps - 1) / 60));
+  for (const m of moves) ((m.bones = next(Float32Array, 12 * many * m.steps)), (m.truth = next(Float32Array, K * m.steps)), (m.pull = next(Float32Array, groups * m.steps)), (m.force = m.touched ? next(Float32Array, 3 * places.length * m.steps) : null), (m.long = (m.steps - 1) / 60));
   const table = next(Int16Array, K * 3 * points);
 
   const times = ({ rows, across, w }, x, out, add) => {
@@ -35,7 +35,7 @@ export async function readNet(at) {
   const split = (bones) => parts.map((p) => bones.slice(12 * p, 12 * p + 12));
 
   /** Flesh that moves: begin(bones) where it stands still, then step(bones, pull) 60 times a second. bones: 3 rows of 4 numbers for each;
-   *  pull: how hard each group of muscles pulls, where the network knows muscles. now, before: how much of each shape is there */
+   *  pull: how hard each group of muscles pulls, where the network knows muscles; force: newtons at each of `places`, or null. now, before: how much of each shape is there */
   function flesh() {
     let z = new Float32Array(K), y = new Float32Array(K), was;
     return {
@@ -43,7 +43,7 @@ export async function readNet(at) {
         was = split(bones).map((m, j) => ((m = { m, p: place(m, about[j]), w: [0, 0, 0] }), (m.q = m.p), m));
         (z.fill(0), amounts && z.set(amounts), y.set(z));
       },
-      step(bones, pull) {
+      step(bones, pull, force) {
         const x = input, now = split(bones);
         x.set(z);
         for (let k = 0; k < K; k++) x[K + k] = z[k] - y[k];
@@ -65,6 +65,8 @@ export async function readNet(at) {
         const [f, ...others] = now;
         for (const m of others) for (let i = 0; i < 3; i++) for (let l = 0; l < 3; l++) x[n++] = f[i] * m[l] + f[4 + i] * m[4 + l] + f[8 + i] * m[8 + l] - (i === l);
         if (groups) x.set(pull, n);
+        n += groups;
+        for (let k = 0; k < 3 * places.length; k++) x[n++] = force ? force[k] / push : 0;
         (times(line, x, l0), times(C, bend(times(B, bend(times(A, x, l1, a)), l2, b)), l3, c));
         for (let k = 0; k < K; k++) y[k] = z[k] + l0[k] + l3[k];
         [z, y] = [y, z];
@@ -75,5 +77,5 @@ export async function readNet(at) {
   }
   /** amounts of the network -> those that go with `table` */
   const real = (z, y, u, out) => { for (let k = 0; k < K; k++) out[k] = (y[k] + (z[k] - y[k]) * u) * big * size[k]; return out; };
-  return { ...head, table, moves, many, groups, flesh, real };
+  return { ...head, table, moves, many, groups, places, flesh, real };
 }

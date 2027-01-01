@@ -5,6 +5,8 @@
 //   const learned = learnedOf(await load('alex.learned'), d);   // d: what `read` of tissue.js gives; null if it is for another character
 //   learned.step(bones, dt, muscles);                           // once a moment; muscles: Muscles of muscles.js, or null
 //   learned.lays(softness, carried); learned.on, learned.way    // points of the closed skin, and how far each has gone, in the axes of the file
+//   learned.touched(o, x, y, z)                               // before step: so many newtons push the skin round point o of the closed skin, in the axes of the file
+//   learned.wears(forces)                                       // the same for all points at once, from now on: what clothes press with; null: nothing
 //   learned.posed, learned.bends                                // the skin that has to be seen in its pose to know which way it looks, and how much so
 //   learned.near, learned.share                                               // the same for the points of the soft layer, and how much of each they move, 0..1
 
@@ -19,6 +21,8 @@ const COMES = 90; // steps after a cut until flesh hangs as it does in this pose
 const REST = 0.01; // of the strength of a muscle: less is none, as in train/tense.py
 const FOLDS = 0.5; // seconds: what lasts longer is how flesh folds and hangs in a pose, and softer flesh does that the same way
 const GRIPS = 1e-6;
+const DRESSED = 0.25; // seconds in which two thirds of what clothes press with come to be felt: it is measured now and then only
+const PUSH = 2; // newtons at one place that count as 1, as in train/learn.py
 
 /** null if the file is for another character */
 export function learnedOf(buffer, d) {
@@ -36,12 +40,14 @@ class Learned {
     this.pieces = head.pieces.map((p) => {
       const { points, shapes: K, layers, told } = p;
       const [size, most, low, high] = [K, K, told, told].map((n) => next(Float32Array, n));
+      const { places = [] } = p; // the middles of what it feels touches at
       const net = Object.fromEntries(layers.map(([k, rows, across]) => [k, { rows, across, w: next(Float32Array, rows * across) }]));
       const on = next(Int32Array, points);
       const share = next(Float32Array, points);
+      const homes = next(Float32Array, places.length ? 3 * points : 0);
       const table = next(Int16Array, 3 * points * K);
       at = (at + 3) & ~3;
-      return new Piece({ ...p, size, most, low, high, net, on, share, table });
+      return new Piece({ ...p, size, most, low, high, net, on, share, places, homes, ...Object.fromEntries(['force', 'goal', 'worn'].map((k) => [k, new Float32Array(3 * places.length)])), table });
     });
     const [posed, each] = head.posed;
     this.posed = { of: next(Int32Array, posed), bones: next(Int32Array, posed * each), much: next(Float32Array, posed * each), each };
@@ -74,6 +80,8 @@ class Learned {
     [this.near_of, this.near_on] = [0, 1].map((q) => Uint16Array.from(of, (v) => v[q]));
     this.near_by = Float32Array.from(of, ([i, , v]) => v / all[i]);
     this.near = new Float32Array(3 * n);
+    this.feels = this.pieces.find((p) => p.places.length) ?? null; // the one that knows what touches the skin
+    if (this.feels) this.shares(slot, d);
     this.here = 1; // 0..1: how far they have come in by now
     this.wanted = true; // false: a device has no time for them, and the springs take over
     this.clear();
@@ -82,12 +90,60 @@ class Learned {
   clear() {
     this.last = this.past = null;
     this.wait = 0;
+    this.feels?.force.fill(0);
+  }
+
+  // which places of train/forces.py a force on a point of the skin belongs to, as there: the nearer, the more, and only those of its own side
+  shares(slot, d) {
+    const { places, homes, near, on } = this.feels;
+    const P = places.length;
+    this.place = new Int32Array(d.lay_at.length - 1).fill(-1); // of the closed skin -> which of `on`
+    on.forEach((o, i) => (this.place[o] = i));
+    this.belongs = new Float32Array(P * on.length);
+    for (let i = 0; i < on.length; i++) {
+      const [x, y, z] = homes.subarray(3 * i, 3 * i + 3);
+      const far = places.map(([a, b, c]) => (a * x > 0 ? ((x - a) ** 2 + (y - b) ** 2 + (z - c) ** 2) / near ** 2 / 2 : Infinity));
+      const least = Math.min(...far);
+      if (least === Infinity) continue; // in the very middle
+      const by = far.map((v) => Math.exp(least - v));
+      const all = by.reduce((s, v) => s + v, 0);
+      for (let k = 0; k < P; k++) this.belongs[P * i + k] = by[k] / all;
+    }
+  }
+
+  /** one: which point of the closed skin each point of a mesh is -> how much of each point, 0 to 1, gives way to forces by itself */
+  felt(one) {
+    return Float32Array.from(one, (o) => (this.feels && this.place[o] >= 0 ? this.feels.share[this.place[o]] : 0));
+  }
+
+  /** forces: newtons, three for each point of the closed skin; null: nothing is worn */
+  wears(forces) {
+    if (!this.feels) return;
+    const { goal, on, share, places } = this.feels;
+    const P = places.length;
+    goal.fill(0);
+    if (forces) for (let i = 0; i < on.length; i++) for (let k = 0; k < P; k++) for (let q = 0; q < 3; q++) goal[3 * k + q] += share[i] * this.belongs[P * i + k] * forces[3 * on[i] + q];
+  }
+
+  /** so many newtons at a point of the closed skin, until the next `step`; false: the networks do not feel it there */
+  touched(o, x, y, z) {
+    const i = this.feels ? this.place[o] : -1;
+    if (i < 0) return false;
+    const { force, places, share } = this.feels;
+    const P = places.length;
+    for (let k = 0; k < P; k++) {
+      const v = share[i] * this.belongs[P * i + k];
+      force[3 * k] += v * x;
+      force[3 * k + 1] += v * y;
+      force[3 * k + 2] += v * z;
+    }
+    return true;
   }
 
   // bones: J x 12 in the order of the file
   step(bones, dt, muscles) {
     this.here = Math.min(Math.max(this.here + (this.wanted ? dt : -dt) / COMES_IN, 0), 1);
-    if (!this.here) return void (this.last = null);
+    if (!this.here) return void ((this.last = null), this.feels?.force.fill(0));
     const now = Float64Array.from(bones);
     const { last } = this;
     const pull = this.pulls(muscles);
@@ -100,6 +156,7 @@ class Learned {
         p.folds.set(p.now);
       }
       ((this.last = this.past = now), (this.wait = 0));
+      this.feels?.force.fill(0);
       return;
     }
     this.wait += dt;
@@ -116,6 +173,7 @@ class Learned {
       for (const p of this.pieces) p.step(at, pull);
     }
     this.wait = Math.max(this.wait - many * STEP, 0);
+    this.feels?.force.fill(0);
     ((this.past = last), (this.last = now));
   }
 
@@ -224,7 +282,7 @@ class Piece {
   }
 
   step(bones, pull) {
-    const { K, x, low, high, most, parts, about, was, muscles, net } = this;
+    const { K, x, low, high, most, parts, about, was, muscles, force, goal, worn, net } = this;
     const { now: z, before: y, folds } = this;
     for (let k = 0; k < K; k++) ((x[k] = z[k]), (x[K + k] = z[k] - y[k]));
     let n = 2 * K;
@@ -248,6 +306,10 @@ class Piece {
     const [f, ...others] = all;
     for (const m of others) for (let i = 0; i < 3; i++) for (let l = 0; l < 3; l++) x[n++] = f[i] * m[l] + f[4 + i] * m[4 + l] + f[8 + i] * m[8 + l] - (i === l ? 1 : 0);
     for (const of of muscles) x[n++] = pull ? (2 * of.reduce((s, k) => s + pull[k], 0)) / Math.max(of.length, 1) : 0;
+    for (let k = 0; k < force.length; k++) {
+      worn[k] += (goal[k] - worn[k]) * (STEP / DRESSED);
+      x[n++] = (force[k] + worn[k]) / PUSH;
+    }
     for (let k = 0; k < low.length; k++) x[2 * K + k] = Math.min(Math.max(x[2 * K + k], low[k]), high[k]);
     const [l0, l1, l2, l3] = this.l;
     times(net.line_weight, x, l0);

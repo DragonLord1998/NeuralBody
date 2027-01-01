@@ -20,7 +20,7 @@ from chest import BUILT, DT  # noqa: E402
 
 PLACES, NEAR = 16, 0.028  # on each side; metres within which most of the force of a place acts
 SOFT = 0.2  # how firmly the simulation ties a corner to where a force would carry it in one step, against its mass: the less, the more evenly it pushes
-MADE, KEPT = 60, 6
+MADE, KEPT, SPINS = 60, 6, 8
 
 
 def places(s):
@@ -96,6 +96,25 @@ def made_up(dice, n, C, out, size):
     return F
 
 
+def spin(dice, seconds=7):
+    """the rib cage turns round the upright axis, at up to 10 radians a second as a dancer does, and stops, often dead. train/moves.py has nothing so fast"""
+    from moves import RATE, smooth, wander
+    from scipy.ndimage import gaussian_filter1d
+    from scipy.spatial.transform import Rotation
+
+    n = round(seconds * RATE)
+    t, speed = np.arange(n) / RATE, np.zeros(n)
+    for a in (0.6, 3.6):
+        a, long = a + dice.uniform(0, 0.4), dice.uniform(0.5, 1.8)
+        speed += dice.choice([-1, 1]) * dice.uniform(4, 10) * smooth((t - a) / dice.uniform(0.25, 0.6)) * (1 - smooth((t - a - long) / dice.uniform(0.08, 0.5)))
+    turn = np.cumsum(gaussian_filter1d(speed, 0.02 * RATE)) / RATE
+    lean = np.radians(dice.uniform(0, 20)) * wander(dice, n, 0.2, 0.8) * smooth(t / 0.6)
+    R = Rotation.from_euler("yx", np.c_[turn, lean]).as_matrix()
+    away = np.array([dice.uniform(-0.08, 0.08), 0, dice.uniform(-0.05, 0.12)])  # nobody turns exactly round their own middle
+    p = chest.HIP + away - np.einsum("tab,b->ta", R, chest.HIP + away)
+    return np.concatenate((R, p[:, :, None]), 2)
+
+
 def make(blocks, moves, out):
     from moves import RATE, made_up as moved
 
@@ -120,7 +139,10 @@ def make(blocks, moves, out):
         name = f"force_{i:02d}"
         got[name], order = (M, made_up(dice, len(M), C, look, size)), order + [name]
     kept = ["strap"] + order[-KEPT:]
-    order = [order[0], *order[1:5], *order[-KEPT:], *order[5:-KEPT]]
+    for i in range(SPINS):  # half of them with nothing that touches the skin
+        M = spin(dice)
+        got[f"spin_{i}"] = (M, made_up(dice, len(M), C, look, size) * (i % 2))
+    order = [order[0], *order[1:5], *order[-KEPT:], *(f"spin_{i}" for i in range(SPINS)), *order[5:-KEPT]]
     np.savez_compressed(out, order=order, kept=kept, middles=C, **{n: M.astype(np.float32) for n, (M, _) in got.items()}, **{f"{n}_force": F.astype(np.float32) for n, (_, F) in got.items()})
     whole = np.array([np.linalg.norm(F[:, :PLACES].sum(1), axis=1).max() for _, F in got.values()])
     print(f"{len(order)} clips, {sum(len(M) for M, _ in got.values()) / RATE:.0f} s; the whole force on the left side is at most {np.median(whole):.0f} N in half of them, {whole.max():.0f} at worst")

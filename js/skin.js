@@ -76,8 +76,21 @@ export class Skin {
     if (learned) learned.here = this.tissue.last ? 0 : 1; // whoever is there already gets them little by little
     if (learned) learned.wanted = this.tissue.learned?.wanted ?? true;
     this.tissue.learned = learned;
+    if (learned && this.worn) this.wears(this.worn);
     this.stirs(this.faces_);
     if (this.muscles) this.swells(this.faces_);
+  }
+
+  /** how hard clothes press on every point of the mesh, N/m2, from now on; null: nothing is worn */
+  wears(pressure) {
+    this.worn = pressure;
+    this.tissue.learned?.wears(this.contact && pressure ? this.newtons(pressure) : null);
+  }
+
+  // the same as a force at each place of the closed skin, in the axes of the file: fabric presses straight in
+  newtons(pressure) {
+    const { born, first } = this.contact;
+    return born.map((v, k) => -v * pressure[first[Math.floor(k / 3)]] || 0);
   }
 
   // The points that can move at all, and the faces round them: the rest of the body keeps its normals.

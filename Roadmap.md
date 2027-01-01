@@ -31,14 +31,13 @@ This list is brought up to date whenever something of it goes online. "Done" mea
 
 - [ ] Push Alex: stay up under harder shoves (at present 25 of 32 at 90 N for 0.2 s, 12 of 32 at 120 N). At 90 N the falls that are left come from the steps after the first one
 - [ ] Push Alex: get up from the floor by muscles alone. From kneeling it works in most tries, from a real fall not yet
-- [ ] A small network for soft tissue that is pressed, by the own arms, by things and by tight clothes. Its teacher, an exact simulation that is compared with pictures of how flesh hangs, how a tight dress presses it and how it swings after a hop, works for one standing body. Next come the examples to learn from; no training has begun
+- [ ] Harder pushes: the chest network feels forces, but the hardest random ones are off by a good third
 
 ## Next
 
-- [ ] The two networks taught with quick spins and with thighs turned in and out: on a real dance they are 1.0 mm (chest) and 3.2 mm (belly, seat, thighs) off, about 2.5 times as much as on the other movements
-- [ ] The two networks for Sam too; and taught with glass, arms, chairs and a strap
+- [ ] The lower network taught with quick spins and with thighs turned in and out: on a real dance it is 3.2 mm off of 8.2, the chest 0.5 of 7.3
+- [ ] The two networks for Sam too; and the lower one taught with forces, as the chest is
 - [ ] Teach springs and network anew with simulations of the present Alex, and with many ways to strew the points, so that it does not depend on luck. One number of a place (how soft it is further down the limb) must then keep its sign in the mirrored half of the training; so far it is turned round there
-- [ ] The character's own hands press in as well: tried, and not good enough yet. Folded hands lie deeper than flesh can give way, so the movement has to keep them out first
 - [ ] More points in the bust: about 28 mm lie between them now, which is too coarse for the edge of a tight neckline or a seam
 - [ ] Only one file for Alex again, once nobody loads the character from before any more
 - [ ] Smaller networks for slower devices (planned, no training has begun)

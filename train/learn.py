@@ -42,6 +42,13 @@ def loads(c):
     return np.c_[f, grouped(c)[: len(f)]].astype(np.float32)
 
 
+def feels(clips):
+    """where something touches the skin in one clip, nothing touches it in those that do not say so"""
+    touched = {c["force"].shape[1:] for c in clips if "force" in c}
+    for c in clips if touched else ():
+        c.setdefault("force", np.zeros((len(c["U"]), *next(iter(touched))), np.float32))
+
+
 def pulls(M, about=HIP):
     """T x 3 x 4: where the rib cage is -> T x 15: what pulls at the flesh in step t, in its own axes.
     T x bones x 3 x 4: the same for each bone, and how each is turned against the first (9 numbers)"""
@@ -100,7 +107,7 @@ def carriers(blocks, moves, parts):
     return {n: d[n][::2][:, use] for n in d["kept"]}, np.searchsorted(use, parts).tolist()
 
 
-def page(out, net, clips, kept, blocks=None, source=None):
+def page(out, net, clips, kept, blocks=None, source=None, also=None):
     """what chest/net.js reads: the shapes, the network, and the movements it never saw, each as the simulation has it as well"""
     V, big = net["shapes"], float(net["big"])
     size = np.abs(V).max(1)
@@ -114,11 +121,14 @@ def page(out, net, clips, kept, blocks=None, source=None):
             assert np.abs(M[n][: len(z)][:, parts] - m[: len(z)]).max() < 1e-5
         moves, pulled, about = [(n, M[n], z) for n, _, z in moves], {n: grouped(clips[n]) for n in pulled}, LOWER.tolist()
         more = dict(parts=parts, bones=moves[0][1].shape[1], groups=2 * len(GROUPS.split("|")))
-    head = dict(points=V.shape[1] // 3, shapes=len(V), big=big, about=about, layers=[[k, *net[k].shape] for k in keys], moves=[dict(name=n, steps=len(z)) for n, _, z in moves], **more)
+    touched = {n: clips[n]["force"][: len(z)].reshape(len(z), -1) for n, _, z in moves if "force" in clips[n] and np.any(clips[n]["force"])}
+    if touched:
+        more |= dict(places=np.load(also)["middles"].round(5).tolist(), push=PUSH)
+    head = dict(points=V.shape[1] // 3, shapes=len(V), big=big, about=about, layers=[[k, *net[k].shape] for k in keys], moves=[dict(name=n, steps=len(z), touched=n in touched) for n, _, z in moves], **more)
     data = json.dumps(head).encode()
     data += b" " * (-(len(data) + 1) % 4) + b"\n"
     data += size.astype("<f4").tobytes() + b"".join(net[k].astype("<f4").tobytes() for k in keys)
-    data += b"".join(m[: len(z)].astype("<f4").tobytes() + z.astype("<f4").tobytes() + pulled[n][: len(z)].astype("<f4").tobytes() for n, m, z in moves)
+    data += b"".join(m[: len(z)].astype("<f4").tobytes() + z.astype("<f4").tobytes() + pulled[n][: len(z)].astype("<f4").tobytes() + (touched[n].astype("<f4").tobytes() if n in touched else b"") for n, m, z in moves)
     data += np.round(V / size[:, None] * 32767).astype("<i2").tobytes()
     out.write_bytes(gzip.compress(data, 9, mtime=0))
     print(f"{out}: {out.stat().st_size / 1e6:.1f} MB")
@@ -135,10 +145,8 @@ def main():
     kept = set(np.load(a.moves)["kept"]) | (set(np.load(a.also)["kept"]) if a.also else set())
     clips = {p.stem: dict(np.load(p)) for p in sorted(a.clips.glob("*.npz")) if ".part" not in p.name}
     if a.page:
-        return page(a.page, dict(np.load(a.out)), clips, kept, a.blocks, a.moves)
-    touched = {c["force"].shape[1:] for c in clips.values() if "force" in c}
-    for c in clips.values() if touched else ():  # nothing touches the skin in the others
-        c.setdefault("force", np.zeros((len(c["U"]), *next(iter(touched))), np.float32))
+        return page(a.page, dict(np.load(a.out)), clips, kept, a.blocks, a.moves, a.also)
+    feels(clips.values())
     names = [n for n in clips if n not in kept]
     print(f"{len(names)} movements to learn from, {sum(len(clips[n]['U']) for n in names) / 60:.0f} s; {len(clips) - len(names)} kept for the test")
     if a.test or a.out.exists():
