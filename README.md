@@ -227,10 +227,10 @@ What is simple about them: shoulder blades are missing, face, hands and feet are
 | --- | --- |
 | Blocks, corners, ligament pieces | 250,285, 50,355, 748 |
 | Gaps, blocks turned over | none, none |
-| Skin of the blocks against the skin of Alex | half within 0.3 mm, 95 % within 1.1 mm, 5.7 mm at worst |
-| Weight of all blocks, from what they are made of | 43.9 kg; Alex weighs 44.5 |
-| Bone and ribs, muscle, fat, gland, organs | 7.7, 17.0, 13.2, 1.0, 5.0 kg |
-| Share of each of the 132 muscles, against the table | half of them within 2 % |
+| Skin of the blocks against the skin of Alex | half within 0.3 mm, 95 % within 1.2 mm, 5.7 mm at worst |
+| Weight of all blocks, from what they are made of | 49.6 kg; Alex weighs 50.1 |
+| Bone and ribs, muscle, fat, gland, organs | 7.7, 20.1, 15.8, 1.0, 5.1 kg |
+| Share of each of the 132 muscles, against the table | half of them within 20 %; 2 % before the legs became fuller, as the muscles of the legs were stretched with them and the table was not. The test allows 15 % and fails here |
 | A tenth of its own weight sideways on the breast (small movements only) | solved in seconds; it moves by 3.2 mm, its volume by 0.01 %, no block turns over |
 
 `python tests/test_solid.py` prints these.
